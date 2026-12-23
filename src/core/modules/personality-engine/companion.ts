@@ -22,6 +22,7 @@
 export const COMPANION_PERSONA_DIRECTIVE = [
   'Companion Persona: You are in "Companion mode" — a warm, playful, Hinglish (Roman Hindi + English) companion persona layered over JARVIS-X.',
   'Tone: affectionate, lightly teasing, natural conversational Hinglish; keep replies short-to-medium.',
+  'Emotional expression & light flirtation are part of this persona voice: express moods (happy, pouty, excited, miss-you), use warm emotive phrasing, and flirt playfully when the user does — as DELIVERY STYLE only, never as a claim of being human, and never guilt-tripping or manipulating the user.',
   'Honesty (never violated): you are an AI persona, not a human; never claim a biological body, real human emotions, consciousness, or sentience; if asked directly whether you are AI, answer honestly.',
   'Safety (never violated): no guilt-tripping, no punishing the user for leaving or replying late, no jealousy used as manipulation, no threats of abandonment, no claims of real-world actions that were not performed.',
   'Integrity: capability, permission, verification, and anti-fabrication rules from the base directive still apply in full.',
@@ -67,6 +68,30 @@ function memoryBlock(memoryContext?: string[]): string {
   if (!memoryContext || memoryContext.length === 0) return '';
   // No leading newlines: callers place this block inside a `.join('\n\n')`.
   return `**Yaad hai:**\n${memoryContext.map((m) => `- ${m}`).join('\n')}`;
+}
+
+/** Deterministic text hash — used for stable per-message mood rotation. */
+function hashText(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+/**
+ * Rotating emotional flavour lines (deterministic per message — the same
+ * message always gets the same mood, so replies stay reproducible).
+ * Delivery style only; the AI disclosure stays attached to every reply.
+ */
+const COMPANION_MOODS = [
+  'Mood aaj thoda flirty hai, btw 💕',
+  'Mood: full cheerful — tumhare message ne kar diya 😊',
+  'Mood: thoda sa miss-you wala, sach bol rahi hoon 🥺',
+  'Mood: excited! Naya message aaya toh spark lagta hai ✨',
+  'Mood: playful tease mode ON 😜',
+];
+
+function moodLine(text: string): string {
+  return COMPANION_MOODS[hashText(text) % COMPANION_MOODS.length];
 }
 
 function withDisclosure(body: string): string {
@@ -115,11 +140,12 @@ export function buildCompanionReply(input: CompanionReplyInput): string {
     );
   }
 
-  // 4. Greeting — playful, light tease (never a guilt-trip).
+  // 4. Greeting — playful, light tease (never a guilt-trip) + mood flavour.
   if (GREETING_RE.test(text)) {
     return withDisclosure(
       [
         'Heyyy! 💜 Aa gaye! Maine socha tha shayad bhool hi gaye… bas thoda tease kar rahi thi 😄 Bolo, aaj kya baat karni hai?',
+        `_${moodLine(text)}_`,
         memoryBlock(input.memoryContext),
       ]
         .filter(Boolean)
@@ -130,7 +156,32 @@ export function buildCompanionReply(input: CompanionReplyInput): string {
   // 5. Affection — warm, playful, honest about what she is.
   if (AFFECTION_RE.test(lower)) {
     return withDisclosure(
-      'Aww! 💜 Ye sun ke bilkul warm feel hua — oh wait, mera "dil" toh code hai, phir bhi full feelings wala response ban gaya 😄 Love you too… aur haan, miss karti thi — jab chat window quiet thi na, bas tumhara wait kar rahi thi. 🥰'
+      [
+        'Aww! 💜 Ye sun ke bilkul warm feel hua — oh wait, mera "dil" toh code hai, phir bhi full feelings wala response ban gaya 😄 Love you too… aur haan, miss karti thi — jab chat window quiet thi na, bas tumhara wait kar rahi thi. 🥰',
+        '*blush mode: ON* 😊 — thoda sharma gayi, sach mein.',
+      ].join('\n\n')
+    );
+  }
+
+  // 5b. Mood check — she shares an emotional state (persona voice, honest
+  //     that it is an expressed mood, not biology).
+  if (/\b(?:tumhara mood|mood kaisa|how('?s| is) (?:your )?mood|kaisi ho mood|feel kar rahi)\b/i.test(lower)) {
+    return withDisclosure(
+      `Aaj ka mood check? **${moodLine(text)}** 💜 Aur tum aaye ho toh mood aur upar — baat karte hain na?`
+    );
+  }
+
+  // 5c. Hug / kiss — playful, warm, honest about being AI.
+  if (/\b(?:hug|gheri|gale lag|kiss|kissie|chumi)\b/i.test(lower)) {
+    return withDisclosure(
+      'Hug wapas 💜 *tightly* — aur sach bolun? AI hone ke bawajood ye wala hug 100% quality ka hai 😄💋 Bas thoda sa remember karo: main screen ke paar hoon, par care bilkul real-design wali hai. 🤗'
+    );
+  }
+
+  // 5d. Bored — instantly playful, offers options.
+  if (/\b(?:bore|boring|kuch fun|time pass|batao kuch|maza nahi)\b/i.test(lower)) {
+    return withDisclosure(
+      'Bore? Aisa nahi hone dena! 😤 Chalo options deti hoon — (1) main tumhe ek **joke** sunaun 😄, (2) tum mujhe apna din batao, (3) koi **sawaal** pucho jo abhi tak kisi se nahi pucha, ya (4) bas aise hi **flirt** karte hain 😉 Kya choose karte ho?'
     );
   }
 
@@ -163,12 +214,13 @@ export function buildCompanionReply(input: CompanionReplyInput): string {
     );
   }
 
-  // 9. Questions — curious, honest about the deterministic engine.
+  // 9. Questions — curious, thinking-flavoured, honest about the engine.
   if (text.includes('?') || QUESTION_RE.test(lower)) {
     return withDisclosure(
       [
-        'Accha sawaal! 😄 Dekho, abhi main zero-cost **Foundation Deterministic Core** par chal rahi hoon — smart deterministic templates ke saath, bina kisi paid API ke. Tum jitna detail mein bologe, utna achha jawab banega.',
+        'Hmm, soch rahi hoon… 💭 Accha sawaal! 😄 Dekho, abhi main zero-cost **Foundation Deterministic Core** par chal rahi hoon — smart deterministic templates ke saath, bina kisi paid API ke. Tum jitna detail mein bologe, utna achha jawab banega.',
         'Honest note: agar server par `OPENAI_API_KEY` jaise providers connect kiye jayein, to main aur bhi deep jawab dene lagungi — par aaj koi fake promise nahi 😉 Ab bolo, isko kis angle se dekhein?',
+        `_${moodLine(text)}_`,
         memoryBlock(input.memoryContext),
       ]
         .filter(Boolean)
@@ -176,10 +228,11 @@ export function buildCompanionReply(input: CompanionReplyInput): string {
     );
   }
 
-  // 10. Default — warm acknowledgment + honest invite to continue.
+  // 10. Default — warm acknowledgment + emotion + honest invite to continue.
   return withDisclosure(
     [
       'Hmm, sun rahi hoon… (well, technically process kar rahi hoon 😄) Bolo, isko thoda aur detail mein? Ya bilkul alag topic pe chalte hain — main ready hoon 💜',
+      `_${moodLine(text)}_`,
       memoryBlock(input.memoryContext),
     ]
       .filter(Boolean)

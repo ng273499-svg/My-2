@@ -14,7 +14,7 @@
  *     after a real server response.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUp,
   BadgeCheck,
@@ -192,6 +192,150 @@ const COMPANION_SUGGESTIONS = [
 
 /** localStorage key for the chosen chat persona (best-effort, SSR-safe). */
 const CHAT_PERSONA_KEY = 'jarvis-x-chat-persona';
+
+/* ==========================================================================
+ * Companion mood graphic — deterministic, LOCAL inline SVG (no network, no
+ * image model). Honest by design: labelled as a local SVG, never presented
+ * as AI-generated art. Same message text always picks the same scene.
+ * ======================================================================== */
+
+function hashSeed(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+const MOOD_SCENES: Array<{ label: string; art: ReactNode }> = [
+  {
+    label: 'blushing heart',
+    art: (
+      <g>
+        <path
+          d="M80 70 C58 52 44 44 44 31 C44 20 57 16 66 25 L80 39 L94 25 C103 16 116 20 116 31 C116 44 102 52 80 70Z"
+          fill="#fb7185"
+          opacity="0.92"
+        />
+        <circle cx="66" cy="40" r="4" fill="#fecdd3" opacity="0.8" />
+        <circle cx="94" cy="40" r="4" fill="#fecdd3" opacity="0.8" />
+        <path d="M124 16 l2.4 6 6 2.4 -6 2.4 -2.4 6 -2.4 -6 -6 -2.4 6 -2.4z" fill="#fde68a" />
+        <circle cx="36" cy="52" r="2.4" fill="#fda4af" />
+        <circle cx="130" cy="58" r="2" fill="#fda4af" />
+      </g>
+    ),
+  },
+  {
+    label: 'moonlit heart',
+    art: (
+      <g>
+        <path d="M96 16 a26 26 0 1 0 20 46 a21 21 0 0 1 -20 -46z" fill="#fde68a" opacity="0.9" />
+        <path
+          d="M52 64 C42 55 35 50 35 42 C35 35 43 32 48 38 L52 43 L56 38 C61 32 69 35 69 42 C69 50 62 55 52 64Z"
+          fill="#fb7185"
+        />
+        <circle cx="40" cy="20" r="1.8" fill="#fda4af" />
+        <circle cx="62" cy="14" r="1.4" fill="#fce7f3" />
+        <circle cx="128" cy="30" r="1.6" fill="#fda4af" />
+        <path d="M118 66 l1.8 4.5 4.5 1.8 -4.5 1.8 -1.8 4.5 -1.8 -4.5 -4.5 -1.8 4.5 -1.8z" fill="#fde68a" />
+      </g>
+    ),
+  },
+  {
+    label: 'winking smile',
+    art: (
+      <g>
+        <circle cx="80" cy="48" r="30" fill="#fb7185" opacity="0.85" />
+        <path d="M62 42 q6 -6 12 0" stroke="#831843" strokeWidth="3" fill="none" strokeLinecap="round" />
+        <circle cx="97" cy="43" r="3.4" fill="#831843" />
+        <path d="M66 58 q14 12 28 0" stroke="#831843" strokeWidth="3" fill="none" strokeLinecap="round" />
+        <circle cx="58" cy="53" r="5" fill="#fecdd3" opacity="0.85" />
+        <circle cx="103" cy="53" r="5" fill="#fecdd3" opacity="0.85" />
+        <path d="M132 20 l2.2 5.5 5.5 2.2 -5.5 2.2 -2.2 5.5 -2.2 -5.5 -5.5 -2.2 5.5 -2.2z" fill="#fde68a" />
+      </g>
+    ),
+  },
+  {
+    label: 'petal heart',
+    art: (
+      <g>
+        {[0, 72, 144, 216, 288].map((deg) => (
+          <ellipse
+            key={deg}
+            cx="80"
+            cy="30"
+            rx="12"
+            ry="20"
+            fill="#fb7185"
+            opacity="0.75"
+            transform={`rotate(${deg} 80 48)`}
+          />
+        ))}
+        <path
+          d="M80 60 C70 52 64 48 64 41 C64 35 71 33 75 38 L80 44 L85 38 C89 33 96 35 96 41 C96 48 90 52 80 60Z"
+          fill="#fde68a"
+        />
+        <circle cx="34" cy="66" r="2" fill="#fda4af" />
+        <circle cx="128" cy="24" r="2.4" fill="#fce7f3" />
+      </g>
+    ),
+  },
+  {
+    label: 'sparkle rain',
+    art: (
+      <g>
+        <path
+          d="M56 30 C48 23 43 20 43 14 C43 8 49 6 53 11 L56 15 L59 11 C63 6 69 8 69 14 C69 20 64 23 56 30Z"
+          fill="#fb7185"
+        />
+        <path
+          d="M104 54 C95 46 89 42 89 35 C89 28 96 26 101 32 L104 37 L107 32 C112 26 119 28 119 35 C119 42 113 46 104 54Z"
+          fill="#f472b6"
+          opacity="0.9"
+        />
+        <path d="M78 64 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#fde68a" />
+        <path d="M128 18 l1.8 4.5 4.5 1.8 -4.5 1.8 -1.8 4.5 -1.8 -4.5 -4.5 -1.8 4.5 -1.8z" fill="#fda4af" />
+        <path d="M34 48 l1.6 4 4 1.6 -4 1.6 -1.6 4 -1.6 -4 -4 -1.6 4 -1.6z" fill="#fce7f3" />
+        <circle cx="92" cy="72" r="2" fill="#fda4af" />
+        <circle cx="56" cy="58" r="1.6" fill="#fde68a" />
+      </g>
+    ),
+  },
+  {
+    label: 'love note',
+    art: (
+      <g>
+        <rect x="40" y="24" width="80" height="48" rx="12" fill="#831843" opacity="0.55" />
+        <rect x="40" y="24" width="80" height="48" rx="12" fill="none" stroke="#fb7185" strokeWidth="2" />
+        <path d="M56 72 l0 12 14 -12z" fill="#831843" opacity="0.55" />
+        <path
+          d="M80 56 C71 49 66 45 66 39 C66 34 72 32 76 37 L80 42 L84 37 C88 32 94 34 94 39 C94 45 89 49 80 56Z"
+          fill="#fb7185"
+        />
+        <circle cx="52" cy="36" r="2" fill="#fda4af" />
+        <circle cx="110" cy="60" r="2" fill="#fde68a" />
+      </g>
+    ),
+  },
+];
+
+function CompanionMoodArt({ seed }: { seed: string }) {
+  const scene = MOOD_SCENES[hashSeed(seed) % MOOD_SCENES.length];
+  return (
+    <div className="mt-2 inline-flex flex-col items-start">
+      <svg
+        viewBox="0 0 160 96"
+        className="h-[86px] w-[144px] rounded-xl border border-rose-400/20 bg-rose-400/[0.06]"
+        role="img"
+        aria-label={`Companion mood graphic: ${scene.label}`}
+      >
+        <rect x="0" y="0" width="160" height="96" rx="12" fill="rgba(15,23,42,0.35)" />
+        {scene.art}
+      </svg>
+      <span className="mt-1 pl-0.5 font-mono text-[9px] text-slate-600">
+        mood graphic · local SVG (not AI art)
+      </span>
+    </div>
+  );
+}
 
 /* ==========================================================================
  * Main component
@@ -674,6 +818,10 @@ export function JarvisChat({
                           <FormattedMessage content={message.content} />
                         )}
                       </div>
+
+                      {!isUser && persona === 'companion' && (
+                        <CompanionMoodArt seed={message.content} />
+                      )}
 
                       {!isUser && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 font-mono text-[10px] text-slate-500">

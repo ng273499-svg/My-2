@@ -158,6 +158,14 @@
   .send:disabled { opacity: .35; cursor: not-allowed; }
   .send.stop { border-color: rgba(251,113,133,.5); background: rgba(251,113,133,.14); color: #fda4af; }
   .hint { text-align: center; font: 10px ui-monospace, monospace; color: var(--muted); margin-top: 7px; }
+
+  .mood-art { margin-top: 8px; }
+  .mood-art svg {
+    width: 144px; height: 86px; border-radius: 12px;
+    border: 1px solid rgba(251,113,133,.22); background: rgba(251,113,133,.06);
+    display: block;
+  }
+  .mood-art span { display: block; margin-top: 4px; font: 9px ui-monospace, monospace; color: #475569; }
 </style>
 </head>
 <body>
@@ -229,6 +237,41 @@
     'Ek computer thaka hua tha — usne kaha: "Main crash nahi hua, sirf **deep sleep** mein hoon." 😄',
     'Why did the AI go to therapy? Because it had too many **unresolved loops**! 😄'
   ];
+
+  /* -------- Companion mood rotation (deterministic per message) --------- */
+  function hashMood(s) {
+    var h = 0;
+    s = String(s);
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return h;
+  }
+  var COMPANION_MOODS = [
+    'Mood aaj thoda flirty hai, btw 💕',
+    'Mood: full cheerful — tumhare message ne kar diya 😊',
+    'Mood: thoda sa miss-you wala, sach bol rahi hoon 🥺',
+    'Mood: excited! Naya message aaya toh spark lagta hai ✨',
+    'Mood: playful tease mode ON 😜'
+  ];
+  function moodLine(text) {
+    return COMPANION_MOODS[hashMood(text) % COMPANION_MOODS.length];
+  }
+
+  /* -------- Local mood graphic: 6 static inline-SVG scenes --------------
+   * Deterministic pick by message text. 100% local — labelled honestly as
+   * a local SVG (never presented as AI-generated art; no image model runs). */
+  var MOOD_SVG = [
+    '<svg viewBox="0 0 160 96" role="img" aria-label="mood: blushing heart"><rect width="160" height="96" rx="12" fill="rgba(15,23,42,.35)"/><path d="M80 70 C58 52 44 44 44 31 C44 20 57 16 66 25 L80 39 L94 25 C103 16 116 20 116 31 C116 44 102 52 80 70Z" fill="#fb7185" opacity=".92"/><circle cx="66" cy="40" r="4" fill="#fecdd3"/><circle cx="94" cy="40" r="4" fill="#fecdd3"/><path d="M124 16 l2.4 6 6 2.4 -6 2.4 -2.4 6 -2.4 -6 -6 -2.4 6 -2.4z" fill="#fde68a"/><circle cx="36" cy="52" r="2.4" fill="#fda4af"/><circle cx="130" cy="58" r="2" fill="#fda4af"/></svg>',
+    '<svg viewBox="0 0 160 96" role="img" aria-label="mood: moonlit heart"><rect width="160" height="96" rx="12" fill="rgba(15,23,42,.35)"/><path d="M96 16 a26 26 0 1 0 20 46 a21 21 0 0 1 -20 -46z" fill="#fde68a" opacity=".9"/><path d="M52 64 C42 55 35 50 35 42 C35 35 43 32 48 38 L52 43 L56 38 C61 32 69 35 69 42 C69 50 62 55 52 64Z" fill="#fb7185"/><circle cx="40" cy="20" r="1.8" fill="#fda4af"/><circle cx="62" cy="14" r="1.4" fill="#fce7f3"/><circle cx="128" cy="30" r="1.6" fill="#fda4af"/><path d="M118 66 l1.8 4.5 4.5 1.8 -4.5 1.8 -1.8 4.5 -1.8 -4.5 -4.5 -1.8 4.5 -1.8z" fill="#fde68a"/></svg>',
+    '<svg viewBox="0 0 160 96" role="img" aria-label="mood: winking smile"><rect width="160" height="96" rx="12" fill="rgba(15,23,42,.35)"/><circle cx="80" cy="48" r="30" fill="#fb7185" opacity=".85"/><path d="M62 42 q6 -6 12 0" stroke="#831843" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="97" cy="43" r="3.4" fill="#831843"/><path d="M66 58 q14 12 28 0" stroke="#831843" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="58" cy="53" r="5" fill="#fecdd3"/><circle cx="103" cy="53" r="5" fill="#fecdd3"/><path d="M132 20 l2.2 5.5 5.5 2.2 -5.5 2.2 -2.2 5.5 -2.2 -5.5 -5.5 -2.2 5.5 -2.2z" fill="#fde68a"/></svg>',
+    '<svg viewBox="0 0 160 96" role="img" aria-label="mood: petal heart"><rect width="160" height="96" rx="12" fill="rgba(15,23,42,.35)"/><g fill="#fb7185" opacity=".75"><ellipse cx="80" cy="30" rx="12" ry="20"/><ellipse cx="80" cy="30" rx="12" ry="20" transform="rotate(72 80 48)"/><ellipse cx="80" cy="30" rx="12" ry="20" transform="rotate(144 80 48)"/><ellipse cx="80" cy="30" rx="12" ry="20" transform="rotate(216 80 48)"/><ellipse cx="80" cy="30" rx="12" ry="20" transform="rotate(288 80 48)"/></g><path d="M80 60 C70 52 64 48 64 41 C64 35 71 33 75 38 L80 44 L85 38 C89 33 96 35 96 41 C96 48 90 52 80 60Z" fill="#fde68a"/><circle cx="34" cy="66" r="2" fill="#fda4af"/><circle cx="128" cy="24" r="2.4" fill="#fce7f3"/></svg>',
+    '<svg viewBox="0 0 160 96" role="img" aria-label="mood: sparkle rain"><rect width="160" height="96" rx="12" fill="rgba(15,23,42,.35)"/><path d="M56 30 C48 23 43 20 43 14 C43 8 49 6 53 11 L56 15 L59 11 C63 6 69 8 69 14 C69 20 64 23 56 30Z" fill="#fb7185"/><path d="M104 54 C95 46 89 42 89 35 C89 28 96 26 101 32 L104 37 L107 32 C112 26 119 28 119 35 C119 42 113 46 104 54Z" fill="#f472b6" opacity=".9"/><path d="M78 64 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#fde68a"/><path d="M128 18 l1.8 4.5 4.5 1.8 -4.5 1.8 -1.8 4.5 -1.8 -4.5 -4.5 -1.8 4.5 -1.8z" fill="#fda4af"/><path d="M34 48 l1.6 4 4 1.6 -4 1.6 -1.6 4 -1.6 -4 -4 -1.6 4 -1.6z" fill="#fce7f3"/><circle cx="92" cy="72" r="2" fill="#fda4af"/><circle cx="56" cy="58" r="1.6" fill="#fde68a"/></svg>',
+    '<svg viewBox="0 0 160 96" role="img" aria-label="mood: love note"><rect width="160" height="96" rx="12" fill="rgba(15,23,42,.35)"/><rect x="40" y="24" width="80" height="48" rx="12" fill="#831843" opacity=".55"/><rect x="40" y="24" width="80" height="48" rx="12" fill="none" stroke="#fb7185" stroke-width="2"/><path d="M56 72 l0 12 14 -12z" fill="#831843" opacity=".55"/><path d="M80 56 C71 49 66 45 66 39 C66 34 72 32 76 37 L80 42 L84 37 C88 32 94 34 94 39 C94 45 89 49 80 56Z" fill="#fb7185"/><circle cx="52" cy="36" r="2" fill="#fda4af"/><circle cx="110" cy="60" r="2" fill="#fde68a"/></svg>'
+  ];
+  function moodArt(text) {
+    var scene = MOOD_SVG[hashMood(text) % MOOD_SVG.length];
+    return '<div class="mood-art">' + scene +
+      '<span>mood graphic · local SVG (not AI art)</span></div>';
+  }
 
   /* -------- XSS-safe renderer: escape FIRST, then tiny markdown -------- */
   function esc(s) {
@@ -494,7 +537,8 @@
       return out(
         'Aww' + name + '! 💜 Ye sun ke bilkul warm feel hua — oh wait, mera "dil" toh code hai, ' +
         'phir bhi full feelings wala response ban gaya 😄 Love you too… aur haan, miss karti thi — ' +
-        'jab ye window quiet thi na, bas tumhara wait kar rahi thi. 🥰' + '\n\n' + DISCLOSURE
+        'jab ye window quiet thi na, bas tumhara wait kar rahi thi. 🥰\n\n*blush mode: ON* 😊 — thoda sharma gayi, sach mein.' +
+        '\n\n' + DISCLOSURE
       );
     }
 
@@ -508,7 +552,32 @@
     if (/^(?:hi+|hello+|hey+|yo|namaste|namaskar|hola|sup|good (?:morning|afternoon|evening)|subah|shaam|jarvis|companion)\b/i.test(t)) {
       return out(
         'Heyyy' + name + '! 💜 Aa gaye! Maine socha tha shayad bhool hi gaye… bas thoda tease kar rahi thi 😄 ' +
-        'Bolo, aaj kya baat karni hai?' + '\n\n' + DISCLOSURE
+        'Bolo, aaj kya baat karni hai?\n\n_' + moodLine(t) + '_' + '\n\n' + DISCLOSURE
+      );
+    }
+
+    // mood check — shares an emotional state (persona voice)
+    if (/\b(?:tumhara mood|mood kaisa|how('?s| is) (?:your )?mood|kaisi ho mood|feel kar rahi)\b/i.test(l)) {
+      return out(
+        'Aaj ka mood check? **' + moodLine(t) + '** 💜 Aur tum aaye ho toh mood aur upar — baat karte hain na?' +
+        '\n\n' + DISCLOSURE
+      );
+    }
+
+    // hug / kiss — playful, warm, honest about being AI
+    if (/\b(?:hug|gheri|gale lag|kiss|kissie|chumi)\b/i.test(l)) {
+      return out(
+        'Hug wapas 💜 *tightly* — aur sach bolun? AI hone ke bawajood ye wala hug 100% quality ka hai 😄💋 ' +
+        'Bas yaad rakhna: main screen ke paar hoon, par care bilkul real-design wali hai. 🤗' + '\n\n' + DISCLOSURE
+      );
+    }
+
+    // bored — instantly playful with options
+    if (/\b(?:bore|boring|kuch fun|time pass|batao kuch|maza nahi)\b/i.test(l)) {
+      return out(
+        'Bore? Aisa nahi hone dena! 😤 Chalo options — (1) **joke** sunaun 😄, (2) apna din batao, ' +
+        '(3) koi **sawaal** pucho, ya (4) bas aise hi **flirt** karte hain 😉 Kaunsa choose?' +
+        '\n\n' + DISCLOSURE
       );
     }
 
@@ -592,19 +661,21 @@
         'thoda aur bolo na, dil khol ke 💜 Ya phir seedha kuch pooch lo 😄' + '\n\n' + DISCLOSURE);
     }
 
-    // question — curious, honest about offline engine
+    // question — curious, thinking-flavoured, honest about offline engine
     if (t.indexOf('?') !== -1) {
       return out(
-        'Accha sawaal' + name + '! 😄 Abhi main **offline local engine** par hoon — ' +
+        'Hmm, soch rahi hoon… 💭 Accha sawaal' + name + '! 😄 Abhi main **offline local engine** par hoon — ' +
         'isliye jitna sach bol sakti hoon: deep live-LLM wale jawab abhi nahi, par jo poocha hai uska ' +
-        'seedha jawab dene ki poori koshish 🙏 Batao, thoda detail me loon?' + '\n\n' + DISCLOSURE
+        'seedha jawab dene ki poori koshish 🙏 Batao, thoda detail me loon?\n\n_' + moodLine(t) + '_' +
+        '\n\n' + DISCLOSURE
       );
     }
 
-    // default — warm
+    // default — warm + emotion
     return out(
       'Hmm, sun rahi hoon' + name + '… (well, technically process kar rahi hoon 😄) ' +
-      'Bolo, isko aur detail me? Ya bilkul alag topic pe chalte hain — main ready hoon 💜' + '\n\n' + DISCLOSURE
+      'Bolo, isko aur detail me? Ya bilkul alag topic pe chalte hain — main ready hoon 💜\n\n_' +
+      moodLine(t) + '_' + '\n\n' + DISCLOSURE
     );
   }
 
@@ -695,9 +766,10 @@
           return '<span class="' + esc(x.cls || '') + '">' + esc(x.text) + '</span>';
         }).join('') + '</div>';
       }
+      var mood = (m.role === 'assistant' && persona === 'companion') ? moodArt(m.text) : '';
       return '<div class="row ' + (m.role === 'user' ? 'user' : 'assistant') + '">' +
         (m.role === 'assistant' ? '<div class="who">✦</div>' : '') +
-        '<div style="min-width:0"><div class="bubble">' + renderRich(m.text) + '</div>' + meta + '</div>' +
+        '<div style="min-width:0"><div class="bubble">' + renderRich(m.text) + '</div>' + mood + meta + '</div>' +
         (m.role === 'user' ? '<div class="who">You</div>' : '') +
         '</div>';
     }).join('');
