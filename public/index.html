@@ -132,12 +132,13 @@
   .banner.show { display: block; }
 
   footer { border-top: 1px solid var(--line); background: rgba(2,6,23,.75); backdrop-filter: blur(12px); padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); }
-  .toolbar { display: flex; gap: 14px; justify-content: center; margin-bottom: 7px; }
+  .toolbar { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 7px; }
   .toolbar button {
     background: none; border: 0; color: var(--muted); cursor: pointer;
     font: 10px ui-monospace, monospace; padding: 2px 4px; letter-spacing: .04em;
   }
   .toolbar button:hover { color: var(--accent); }
+  .toolbar button.save { color: var(--ok); }
   .composer {
     display: flex; gap: 8px; align-items: flex-end; border: 1px solid var(--line);
     background: rgba(15,23,42,.8); border-radius: 16px; padding: 8px 10px;
@@ -181,6 +182,7 @@
 
   <footer>
     <div class="toolbar">
+      <button id="btnSave" class="save" type="button" title="Save this whole website as index.html">⬇ SAVE WEBSITE</button>
       <button id="btnNew" type="button">＋ NEW CHAT</button>
       <button id="btnExport" type="button">⤓ EXPORT .TXT</button>
       <button id="btnHelp" type="button">? HELP</button>
@@ -828,6 +830,44 @@
     render();
     inputEl.focus();
   }
+  function triggerDownload(content, filename, type) {
+    var blob = new Blob([content], { type: type });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  /* Save the WHOLE website as index.html:
+   *  - http(s) origin: fetch the original clean file from the server
+   *  - file:// or fetch failure: serialize the current DOM (render() rebuilds
+   *    #messages on next open, so the snapshot stays safe to reuse) */
+  function saveWebsite() {
+    showBanner('Website save ho rahi hai…');
+    function fallback() {
+      var html = '<!doctype html>\n' + document.documentElement.outerHTML;
+      triggerDownload(html, 'index.html', 'text/html;charset=utf-8');
+      showBanner('index.html save ho gaya (browser me Downloads folder check karo).');
+    }
+    if (typeof location !== 'undefined' && location.protocol === 'file:') {
+      fallback();
+      return;
+    }
+    fetch(location.href, { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('http ' + r.status);
+        return r.text();
+      })
+      .then(function (txt) {
+        triggerDownload(txt, 'index.html', 'text/html;charset=utf-8');
+        showBanner('index.html save ho gaya (browser me Downloads folder check karo).');
+      })
+      .catch(fallback);
+  }
+
   function exportChat() {
     if (!MSGS.length) { showBanner('Export ke liye pehle kuch baat karo.'); setTimeout(function () { showBanner(''); }, 2500); return; }
     var lines = [
@@ -843,14 +883,11 @@
       lines.push(m.text);
       lines.push('');
     });
-    var blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'jarvis-chat-' + new Date().toISOString().slice(0, 10) + '.txt';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    triggerDownload(
+      lines.join('\n'),
+      'jarvis-chat-' + new Date().toISOString().slice(0, 10) + '.txt',
+      'text/plain;charset=utf-8'
+    );
   }
   function showHelp() {
     var res = buildOfflineReply('help', 'jarvis', { name: store.name, notes: store.notes });
@@ -877,6 +914,7 @@
     });
     $('btnJarvis').addEventListener('click', function () { applyPersona('jarvis'); });
     $('btnCompanion').addEventListener('click', function () { applyPersona('companion'); });
+    $('btnSave').addEventListener('click', saveWebsite);
     $('btnNew').addEventListener('click', newChat);
     $('btnExport').addEventListener('click', exportChat);
     $('btnHelp').addEventListener('click', showHelp);
