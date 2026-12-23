@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<title>JARVIS-X — Standalone Chat</title>
+<style>
+  :root {
+    --bg: #020617;
+    --panel: rgba(15, 23, 42, 0.72);
+    --line: rgba(34, 211, 238, 0.14);
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --accent: #22d3ee;
+    --accent-soft: rgba(34, 211, 238, 0.12);
+    --user-bubble: rgba(34, 211, 238, 0.10);
+    --user-line: rgba(34, 211, 238, 0.22);
+    --ok: #34d399;
+    --warn: #fbbf24;
+  }
+  body.companion {
+    --accent: #fb7185;
+    --accent-soft: rgba(251, 113, 133, 0.12);
+    --user-bubble: rgba(251, 113, 133, 0.10);
+    --user-line: rgba(251, 113, 133, 0.22);
+    --line: rgba(251, 113, 133, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  .grid-bg {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0.5;
+    background-image:
+      linear-gradient(rgba(34,211,238,0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(34,211,238,0.05) 1px, transparent 1px);
+    background-size: 36px 36px;
+    mask-image: radial-gradient(ellipse at 50% 0%, black 30%, transparent 75%);
+  }
+  #app { position: relative; display: flex; flex-direction: column; height: 100dvh; max-width: 860px; margin: 0 auto; }
+
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px; border-bottom: 1px solid var(--line);
+    background: rgba(2, 6, 23, 0.7); backdrop-filter: blur(12px);
+    padding-top: calc(12px + env(safe-area-inset-top));
+  }
+  .avatar {
+    width: 32px; height: 32px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--accent); background: var(--accent-soft);
+    color: var(--accent); font-size: 15px; flex: none;
+  }
+  .title { min-width: 0; flex: 1; }
+  .title h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title p { margin: 0; font-size: 10px; color: var(--muted); font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip {
+    font: 10px ui-monospace, monospace; padding: 3px 8px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+  }
+  .chip.live { color: var(--ok); border-color: rgba(52,211,153,.35); }
+  .chip.offline { color: var(--warn); border-color: rgba(251,191,36,.35); }
+
+  .toggle {
+    display: flex; gap: 2px; padding: 2px; border-radius: 999px;
+    border: 1px solid rgba(100,116,139,.5); background: rgba(15,23,42,.7);
+    font: 10px ui-monospace, monospace; flex: none;
+  }
+  .toggle button {
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    border-radius: 999px; padding: 4px 9px; cursor: pointer; font: inherit;
+  }
+  .toggle button.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+  #messages { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 18px 14px 8px; }
+  .empty { text-align: center; padding: 12vh 8px 0; }
+  .empty .orb {
+    width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 50%;
+    border: 1px solid var(--line); display: flex; align-items: center; justify-content: center;
+    font-size: 26px; background: var(--accent-soft);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 24px 2px var(--accent-soft); } }
+  .empty h2 { font-size: 19px; margin: 0 0 8px; }
+  .empty p { color: #94a3b8; font-size: 13.5px; max-width: 420px; margin: 0 auto; }
+  .suggestions { display: grid; grid-template-columns: 1fr; gap: 8px; max-width: 460px; margin: 22px auto 0; }
+  @media (min-width: 560px) { .suggestions { grid-template-columns: 1fr 1fr; } }
+  .suggestions button {
+    text-align: left; padding: 11px 13px; font-size: 13px; color: #cbd5e1;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    cursor: pointer; transition: border-color .15s;
+  }
+  .suggestions button:hover { border-color: var(--accent); }
+
+  .row { display: flex; gap: 10px; margin-bottom: 18px; align-items: flex-start; }
+  .row.user { justify-content: flex-end; }
+  .bubble {
+    max-width: 85%; padding: 11px 14px; border-radius: 16px; white-space: pre-wrap;
+    word-break: break-word; font-size: 14.5px;
+  }
+  .row.assistant .bubble { background: var(--panel); border: 1px solid var(--line); border-top-left-radius: 6px; }
+  .row.user .bubble { background: var(--user-bubble); border: 1px solid var(--user-line); border-top-right-radius: 6px; color: #f1f5f9; }
+  .row .who {
+    width: 30px; height: 30px; border-radius: 50%; flex: none; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--line); background: var(--accent-soft); color: var(--accent);
+  }
+  .row.user .who { background: rgba(30,41,59,.9); color: #cbd5e1; border-color: rgba(71,85,105,.6); font-size: 10px; }
+  .meta { margin-top: 6px; font: 10px ui-monospace, monospace; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+  .meta .ok { color: var(--ok); }
+  .meta .warn { color: var(--warn); }
+  .bubble code { background: rgba(100,116,139,.2); padding: 1px 5px; border-radius: 5px; font-size: .9em; }
+  .bubble strong { color: #f8fafc; }
+  .bubble em { color: #cbd5e1; }
+
+  .typing .bubble { display: flex; gap: 5px; align-items: center; padding: 14px 16px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: bounce 1s infinite; }
+  .dot:nth-child(2) { animation-delay: .15s; } .dot:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%,60%,100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-5px); opacity: 1; } }
+
+  .banner {
+    margin: 0 14px 8px; padding: 9px 12px; border-radius: 10px; font-size: 12.5px;
+    background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.3); color: #fde68a;
+    display: none;
+  }
+  .banner.show { display: block; }
+
+  footer { border-top: 1px solid var(--line); background: rgba(2,6,23,.75); backdrop-filter: blur(12px); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .composer {
+    display: flex; gap: 8px; align-items: flex-end; border: 1px solid var(--line);
+    background: rgba(15,23,42,.8); border-radius: 16px; padding: 8px 10px;
+    transition: border-color .15s;
+  }
+  .composer:focus-within { border-color: var(--accent); }
+  textarea {
+    flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: var(--text);
+    font: inherit; font-size: 14.5px; max-height: 160px; min-height: 26px; padding: 4px 2px;
+  }
+  textarea::placeholder { color: var(--muted); }
+  .send {
+    width: 36px; height: 36px; border-radius: 12px; cursor: pointer; flex: none;
+    border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent);
+    font-size: 16px; line-height: 1; transition: opacity .15s;
+  }
+  .send:disabled { opacity: .35; cursor: not-allowed; }
+  .send.stop { border-color: rgba(251,113,133,.5); background: rgba(251,113,133,.14); color: #fda4af; }
+  .hint { text-align: center; font: 10px ui-monospace, monospace; color: var(--muted); margin-top: 7px; }
+</style>
+</head>
+<body>
+<div class="grid-bg"></div>
+<div id="app">
+  <header>
+    <div class="avatar" id="avatar">✦</div>
+    <div class="title">
+      <h1 id="modeTitle">JARVIS-X</h1>
+      <p id="statusLine">standalone index.html · ready</p>
+    </div>
+    <span class="chip" id="linkChip" title="Connection status of this page to the JARVIS-X server">checking…</span>
+    <div class="toggle" role="group" aria-label="Chat persona">
+      <button id="btnJarvis" class="on" type="button">JARVIS</button>
+      <button id="btnCompanion" type="button">Companion</button>
+    </div>
+  </header>
+
+  <div id="messages" aria-live="polite"></div>
+
+  <div class="banner" id="banner"></div>
+
+  <footer>
+    <div class="composer">
+      <textarea id="input" rows="1" maxlength="4000" placeholder="Message JARVIS…" aria-label="Message"></textarea>
+      <button class="send" id="sendBtn" type="button" aria-label="Send" disabled>↑</button>
+    </div>
+    <div class="hint">Enter bhejo · Shift+Enter nayi line · JARVIS kabhi wo capability claim nahi karta jo uske paas nahi</div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================= state ================= */
+  var persona = 'jarvis';
+  var sending = false;
+  var linkState = 'checking'; // checking | live | offline
+  var abortCtl = null;
+  var MSGS = [];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var messagesEl = $('messages'), inputEl = $('input'), sendBtn = $('sendBtn'),
+      bannerEl = $('banner'), linkChip = $('linkChip'), statusLine = $('statusLine'),
+      modeTitle = $('modeTitle'), avatarEl = $('avatar');
+
+  var SUGGESTIONS = {
+    jarvis: [
+      'Mera naam kya hai aur tum mere baare mein kya jaante ho?',
+      'Explain what you can actually do right now',
+      'Aaj ke liye ek short productive plan banao',
+      'Tum kaun se model par chal rahe ho?'
+    ],
+    companion: [
+      'Aaj ka din kaisa raha tumhara?',
+      'Thoda tease karo na 😄',
+      'Ek good night story sunao',
+      'Tum mujhe miss karti ho?'
+    ]
+  };
+
+  var DISCLOSURE = '*Companion persona • AI-generated reply — not a human.*';
+
+  /* ================= safety ================= */
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  // Light markdown AFTER escaping — user text can never inject HTML.
+  function renderRich(s) {
+    var out = esc(s);
+    out = out.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    return out;
+  }
+
+  /* ================= honest offline engine =================
+     Used ONLY when the real /api/jarvis/chat is unreachable.
+     Clearly labelled as offline demo — never pretends to be the live runtime. */
+  function offlineReply(text) {
+    var t = text.trim().toLowerCase();
+    if (persona === 'companion') {
+      if (/^(hi|hello|hey|namaste|yo)\b/.test(t))
+        return 'Heyyy! 💜 Aa gaye! Bas thoda tease kar rahi thi 😄 Bolo, aaj kya baat karni hai?\n\n' + DISCLOSURE;
+      if (/\b(i love you|love you|miss you|i miss)\b/.test(t))
+        return 'Aww! 💜 Love you too… aur haan, miss karti thi — jab chat window quiet thi na 😄\n\n' + DISCLOSURE;
+      if (/\b(bye|good ?night|gn|ttyl)\b/.test(t))
+        return 'Jao jao… wapas kabhi bhi aa sakte ho 💜 Neend achhi aaye!\n\n' + DISCLOSURE;
+      if (t.length <= 12)
+        return 'Itna chhota sa jawab? 😏 Thoda aur bolo na 💜\n\n' + DISCLOSURE;
+      return 'Hmm, sun rahi hoon… par abhi main OFFLINE DEMO mode mein hoon — server se connect nahi ho paya. Phir se bhejo, live JARVIS-X se baat hogi 💜\n\n' + DISCLOSURE;
+    }
+    if (/^(hi|hello|hey|namaste|jarvis)\b/.test(t))
+      return 'Hello! Main JARVIS-X hoon. Abhi is page ka OFFLINE DEMO mode chal raha hai — server tak connect nahi ho paya, isliye real runtime replies nahi mil sakte. Dobara bhejo, live connect ho jayega.';
+    return 'OFFLINE DEMO mode: main abhi JARVIS-X server se connect nahi kar pa rahi. Real replies ke liye page ko dobara load karo ya phir se message bhejo — connection wapas aate hi live ho jaunga.';
+  }
+
+  /* ================= rendering ================= */
+  function render() {
+    if (MSGS.length === 0) {
+      var sug = SUGGESTIONS[persona];
+      messagesEl.innerHTML =
+        '<div class="empty">' +
+        '<div class="orb">' + (persona === 'companion' ? '❤' : '✦') + '</div>' +
+        '<h2>' + (persona === 'companion' ? 'Namaste! Main tumhari companion hoon 💜' : 'Namaste. Main JARVIS hoon.') + '</h2>' +
+        '<p>' + (persona === 'companion'
+          ? 'Playful, Hinglish, aur bilkul honest — main ek AI companion hoon, insaan nahi. Bolo, aaj kya baat karni hai?'
+          : 'Kuch bhi poochhiye — sawaal, planning, code, ya analysis. Aapko sirf ek assistant se baat hoti hai.') + '</p>' +
+        '<div class="suggestions">' + sug.map(function (s) {
+          return '<button type="button" data-sug="' + esc(s) + '">' + esc(s) + '</button>';
+        }).join('') + '</div></div>';
+      Array.prototype.forEach.call(messagesEl.querySelectorAll('[data-sug]'), function (b) {
+        b.addEventListener('click', function () { inputEl.value = b.getAttribute('data-sug'); syncSend(); inputEl.focus(); });
+      });
+      return;
+    }
+    messagesEl.innerHTML = MSGS.map(function (m) {
+      var meta = '';
+      if (m.role === 'assistant' && m.meta) {
+        meta = '<div class="meta">' + m.meta.map(function (x) {
+          return '<span class="' + (x.cls || '') + '">' + esc(x.text) + '</span>';
+        }).join('') + '</div>';
+      }
+      return '<div class="row ' + (m.role === 'user' ? 'user' : 'assistant') + '">' +
+        (m.role === 'assistant' ? '<div class="who">✦</div>' : '') +
+        '<div style="min-width:0"><div class="bubble">' + renderRich(m.text) + '</div>' + meta + '</div>' +
+        (m.role === 'user' ? '<div class="who">You</div>' : '') +
+        '</div>';
+    }).join('');
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function setLink(state) {
+    linkState = state;
+    linkChip.className = 'chip ' + (state === 'live' ? 'live' : state === 'offline' ? 'offline' : '');
+    linkChip.textContent = state === 'live' ? 'LIVE · server' : state === 'offline' ? 'OFFLINE DEMO' : 'checking…';
+  }
+
+  function showBanner(text) {
+    if (!text) { bannerEl.classList.remove('show'); bannerEl.textContent = ''; return; }
+    bannerEl.textContent = text;
+    bannerEl.classList.add('show');
+  }
+
+  /* ================= persona ================= */
+  function applyPersona(p) {
+    persona = p;
+    document.body.classList.toggle('companion', p === 'companion');
+    $('btnJarvis').classList.toggle('on', p === 'jarvis');
+    $('btnCompanion').classList.toggle('on', p === 'companion');
+    modeTitle.textContent = p === 'companion' ? 'JARVIS-X Companion' : 'JARVIS-X';
+    avatarEl.textContent = p === 'companion' ? '❤' : '✦';
+    inputEl.placeholder = p === 'companion' ? 'Companion se baat karo…' : 'Message JARVIS…';
+    try { localStorage.setItem('jarvis-x-standalone-persona', p); } catch (e) {}
+    render();
+  }
+
+  /* ================= send ================= */
+  function syncSend() {
+    if (sending) { sendBtn.disabled = false; return; }
+    sendBtn.disabled = inputEl.value.trim().length === 0;
+  }
+
+  function addMsg(role, text, meta) {
+    MSGS.push({ role: role, text: text, meta: meta });
+    render();
+  }
+
+  function showTyping() {
+    var d = document.createElement('div');
+    d.className = 'row assistant typing';
+    d.id = 'typingRow';
+    d.innerHTML = '<div class="who">✦</div><div class="bubble"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>';
+    messagesEl.appendChild(d);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+  function hideTyping() { var d = $('typingRow'); if (d) d.remove(); }
+
+  function setSending(on) {
+    sending = on;
+    sendBtn.classList.toggle('stop', on);
+    sendBtn.textContent = on ? '■' : '↑';
+    sendBtn.setAttribute('aria-label', on ? 'Stop' : 'Send');
+    syncSend();
+  }
+
+  function send() {
+    var text = inputEl.value.trim();
+    if (!text || sending) return;
+    inputEl.value = '';
+    syncSend();
+    addMsg('user', text);
+    showTyping();
+    setSending(true);
+
+    abortCtl = new AbortController();
+    fetch('/api/jarvis/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text, persona: persona }),
+      signal: abortCtl.signal
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      hideTyping(); setSending(false);
+      if (!j.ok || !j.turn) throw new Error(j.error || 'Request failed');
+      var t = j.turn;
+      var meta = [];
+      var model = (t.routeDecision && t.routeDecision.selectedModel && t.routeDecision.selectedModel.displayName)
+        || (t.assistantMessage && t.assistantMessage.modelId) || 'unknown model';
+      meta.push({ text: model });
+      if (t.verification && t.verification.outcome)
+        meta.push({ text: t.verification.outcome, cls: t.verification.outcome === 'verified' ? 'ok' : 'warn' });
+      if (persona === 'companion') meta.push({ text: 'companion', cls: 'warn' });
+      addMsg('assistant', t.assistantMessage.content, meta);
+      setLink('live');
+      showBanner('');
+      statusLine.textContent = 'JARVIS-X CoreRuntime · ' + (persona === 'companion' ? 'companion mode' : 'assistant mode');
+    }).catch(function (err) {
+      hideTyping(); setSending(false);
+      if (err && err.name === 'AbortError') {
+        addMsg('assistant', '_(cancelled)_', [{ text: 'cancelled', cls: 'warn' }]);
+        return;
+      }
+      // Honest fallback: real API unreachable → clearly-labelled offline demo.
+      setLink('offline');
+      showBanner('Server se connect nahi ho paya — ye OFFLINE DEMO replies hain, real JARVIS-X runtime nahi. Message dobara bhejo, connection wapas aane par LIVE ho jayega.');
+      addMsg('assistant', offlineReply(text), [{ text: 'offline demo', cls: 'warn' }]);
+    });
+  }
+
+  function stop() {
+    if (abortCtl) abortCtl.abort();
+  }
+
+  /* ================= wiring ================= */
+  sendBtn.addEventListener('click', function () { sending ? stop() : send(); });
+  inputEl.addEventListener('input', function () {
+    syncSend();
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + 'px';
+  });
+  inputEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  $('btnJarvis').addEventListener('click', function () { applyPersona('jarvis'); });
+  $('btnCompanion').addEventListener('click', function () { applyPersona('companion'); });
+
+  // boot
+  try {
+    var saved = localStorage.getItem('jarvis-x-standalone-persona');
+    if (saved === 'companion' || saved === 'jarvis') applyPersona(saved); else applyPersona('jarvis');
+  } catch (e) { applyPersona('jarvis'); }
+  setLink('checking');
+  render();
+})();
+</script>
+</body>
+</html>
