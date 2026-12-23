@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FoundationLocalProviderAdapter } from '@/core/models/adapters/foundation-local-adapter';
 import { JarvisCore } from '@/core/modules/jarvis-core';
+import { PersonalityEngine } from '@/core/modules/personality-engine';
 import {
   COMPANION_PERSONA_DIRECTIVE,
   COMPANION_REPLY_DISCLOSURE,
@@ -173,5 +174,34 @@ describe('Companion persona (web chat upgrade, additive per turn)', () => {
     });
     expect(turn.verification?.outcome).toBe('verified');
     expect(turn.runtime.verification.verificationStatus).toBe('VERIFIED');
+  });
+
+  it('system directive invites human-like reasoning while forbidding raw chain-of-thought dumps', () => {
+    const engine = new PersonalityEngine();
+    const directive = engine.buildSystemDirective('neutral', {
+      preferredResponseStyle: 'neutral',
+      voiceProfileId: 'jarvis-x-aria-female-v1',
+      voiceAutoSpeak: false,
+      voiceBargeInEnabled: true,
+      witLevel: 'subtle',
+      conciseness: 'balanced',
+      preferredModelProvider: 'jarvis-foundation',
+      proactiveAssistanceEnabled: false,
+      crossDeviceSyncEnabled: false,
+    });
+
+    expect(directive).toContain('Think like a thoughtful human');
+    expect(directive).toContain('never dump raw chain-of-thought');
+    // The human-reasoning line must never weaken the honesty boundary.
+    expect(directive).toContain('never claim biological human emotions');
+  });
+
+  it('accepts a longer brain-turn timeout budget through handleTurn limits (clamped upstream)', async () => {
+    const core = createTestCore();
+    const turn = await core.handleTurn({
+      message: 'Hello there!',
+      limits: { executionTimeoutMs: 55_000 },
+    });
+    expect(turn.verification?.outcome).toBe('verified');
   });
 });

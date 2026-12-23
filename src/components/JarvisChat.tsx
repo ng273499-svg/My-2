@@ -435,6 +435,9 @@ export function JarvisChat({
         body: JSON.stringify({
           message: text,
           persona,
+          // Live-LLM brain turns can take longer than the 15s default budget;
+          // server clamps this to HARD_CAP (60s) regardless.
+          limits: { executionTimeoutMs: 55_000 },
           ...(conversationId ? { conversationId } : {}),
         }),
         signal: controller.signal,

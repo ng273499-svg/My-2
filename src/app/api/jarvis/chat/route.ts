@@ -16,6 +16,20 @@ const TurnRequestSchema = z.object({
     })
     .optional(),
   message: z.string().min(1, 'Message cannot be empty').max(4000),
+  // Optional runtime limit overrides — always clamped server-side by
+  // normalizeRuntimeLimits (HARD_CAP: 60s / 20 steps / 16 tool calls).
+  // Lets slow live-LLM brain turns use a longer budget; foundation replies
+  // never need it (they complete in milliseconds).
+  limits: z
+    .object({
+      executionTimeoutMs: z.number().int().min(5).max(60_000),
+      maxSteps: z.number().int().min(1).max(20),
+      maxRetriesPerStep: z.number().int().min(0).max(5),
+      maxToolCalls: z.number().int().min(0).max(16),
+      maxModelFallbacks: z.number().int().min(0).max(4),
+    })
+    .partial()
+    .optional(),
   visionAttachment: z
     .object({
       fileName: z.string().max(160),
