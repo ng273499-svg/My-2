@@ -1,0 +1,55 @@
+name: JARVIS Brain Probe
+
+# Probe only: can the built-in GITHUB_TOKEN reach a hosted LLM inference
+# endpoint from a GitHub-hosted runner? No user secrets involved.
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: 'Prompt for the model'
+        required: true
+        default: 'Reply with exactly: JARVIS ONLINE'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe GitHub Models endpoints
+        id: probe
+        env:
+          PROMPT: ${{ inputs.prompt }}
+        run: |
+          set +e
+          export PROMPT
+          for base in "https://models.inference.ai.azure.com" "https://models.github.ai"; do
+            for model in "gpt-4o-mini" "openai/gpt-4o-mini"; do
+              export MODEL="$model"
+              body=$(python3 -c "import json,os;print(json.dumps({'model':os.environ['MODEL'],'messages':[{'role':'user','content':os.environ['PROMPT']}],'max_tokens':60}))")
+              code=$(curl -s -o /tmp/resp.json -w "%{http_code}" -m 45 -X POST \
+                "$base/chat/completions" \
+                -H "Authorization: Bearer ${{ github.token }}" \
+                -H "Content-Type: application/json" \
+                -d "$body")
+              echo "TRY $base model=$model -> HTTP $code"
+              if [ "$code" = "200" ]; then
+                python3 -c "import json;d=json.load(open('/tmp/resp.json'));print(d['choices'][0]['message']['content'])" > /tmp/reply.txt 2>/dev/null
+                if [ -s /tmp/reply.txt ]; then
+                  {
+                    echo "ok=true"
+                    echo "endpoint=$base"
+                    echo "model=$model"
+                    echo "reply<<JARVIS_EOF"
+                    cat /tmp/reply.txt
+                    echo "JARVIS_EOF"
+                  } >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              fi
+            done
+          done
+          {
+            echo "ok=false"
+            echo "detail=all endpoints failed (see job log for HTTP codes)"
+          } >> "$GITHUB_OUTPUT"
+          exit 0
