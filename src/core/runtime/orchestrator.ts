@@ -1,6 +1,7 @@
 import type { ContextEmotionEngine } from '@/core/modules/context-emotion-engine';
 import type { PermissionSecurityManager } from '@/core/modules/permission-security-manager';
 import type { PersonalityEngine } from '@/core/modules/personality-engine';
+import { COMPANION_PERSONA_DIRECTIVE } from '@/core/modules/personality-engine/companion';
 import type { VoiceEngine } from '@/core/modules/voice-engine';
 import {
   GovernedToolCallBridge,
@@ -1061,6 +1062,12 @@ export class JarvisCoreRuntime {
         }
       );
 
+      // Companion persona (opt-in per turn): append the companion directive to
+      // the system prompt ONLY when explicitly requested — default turns keep
+      // the exact original directive.
+      const personaDirective =
+        request.persona === 'companion' ? COMPANION_PERSONA_DIRECTIVE : null;
+
       // Evaluate Prompt-Injection Boundary on untrusted external sources, attached documents, recalled external knowledge chunks & message
       const attachedDocSources = request.documentAttachment?.textContent
         ? [
@@ -1077,7 +1084,7 @@ export class JarvisCoreRuntime {
         ...(loadedContext.untrustedMemorySources ?? []),
       ];
       const boundaryEval = this.promptBoundary.evaluate(
-        baseDirective,
+        personaDirective ? `${baseDirective}\n${personaDirective}` : baseDirective,
         trimmedMessage,
         combinedUntrustedSources
       );
@@ -1139,6 +1146,7 @@ export class JarvisCoreRuntime {
         taskDomain: routingCriteria.taskDomain,
         systemPrompt: boundaryEval.enforcedSystemDirective,
         userPrompt: trimmedMessage,
+        persona: request.persona,
         untrustedDataContext: boundaryEval.sanitizedUntrustedBlock,
         workingHistory: loadedContext.workingMessages,
         responseStyle,

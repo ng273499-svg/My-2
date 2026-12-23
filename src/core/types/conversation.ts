@@ -22,6 +22,7 @@ import type {
 } from './permission';
 import type {
   CapabilityDefinition,
+  ChatPersona,
   RuntimeExecutionLimits,
   RuntimeExecutionResult,
   RuntimeTaskMetadata,
@@ -68,6 +69,8 @@ export interface TurnRequest {
   conversationId?: string;
   projectId?: string | null;
   message: string;
+  /** Optional persona layer for this turn; omitted/`jarvis` = default behaviour. */
+  persona?: ChatPersona;
   modality?: 'text' | 'voice_transcript' | 'vision_multimodal';
   voiceMeta?: {
     transcriptConfidence?: number;

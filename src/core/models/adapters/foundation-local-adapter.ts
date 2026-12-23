@@ -6,6 +6,7 @@ import type {
   ProviderHealth,
   RegisteredModelMetadata,
 } from '@/core/types';
+import { buildCompanionReply } from '@/core/modules/personality-engine/companion';
 import { BaseAIProviderAdapter, type BaseAdapterConfig } from './base-adapter';
 
 /**
@@ -120,6 +121,27 @@ export class FoundationLocalProviderAdapter extends BaseAIProviderAdapter {
         content: jsonText,
         structuredData: payload,
         tokensUsedEstimate: Math.ceil(jsonText.length / 4),
+        latencyMs: Math.max(1, Date.now() - start),
+        isDeterministicFallback: true,
+      };
+    }
+
+    // Companion persona (opt-in per turn): deterministic Hinglish companion
+    // synthesis. Structured output above always wins so tool contracts are
+    // unaffected, and default (no persona) behaviour below is unchanged.
+    if (request.persona === 'companion') {
+      const content = buildCompanionReply({
+        userPrompt: request.userPrompt,
+        memoryContext: request.memoryContext,
+        capabilityContext: request.capabilityContext,
+        systemSummary: request.systemSummary,
+        modelId: resolvedModelId,
+      });
+      return {
+        providerId: this.providerId,
+        modelId: resolvedModelId,
+        content,
+        tokensUsedEstimate: Math.ceil(content.length / 4),
         latencyMs: Math.max(1, Date.now() - start),
         isDeterministicFallback: true,
       };

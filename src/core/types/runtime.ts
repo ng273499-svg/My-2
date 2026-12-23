@@ -69,10 +69,20 @@ export interface RuntimeExecutionLimits {
   maxModelFallbacks?: number;
 }
 
+/**
+ * Conversational persona layer selected per turn on the web chat surface.
+ * - `jarvis`: default JARVIS-X assistant voice (unchanged behaviour).
+ * - `companion`: Hinglish companion persona layered on the SAME runtime —
+ *   see `@/core/modules/personality-engine/companion`. Additive and optional;
+ *   every existing call site without a persona keeps the original behaviour.
+ */
+export type ChatPersona = 'jarvis' | 'companion';
+
 export interface RuntimeRequest {
   taskId?: string;
   conversationId?: string;
   projectId?: string | null;
+  persona?: ChatPersona;
   modality?: InputModality;
   message: string;
   voiceInput?: VoiceInputEnvelope;
@@ -379,6 +389,8 @@ export interface ModelRequest {
   taskDomain: ModelTaskDomain;
   systemPrompt: string;
   userPrompt: string;
+  /** Per-turn persona layer (`companion` = Hinglish companion mode). */
+  persona?: ChatPersona;
   untrustedDataContext?: string;
   workingHistory: Array<{ role: 'user' | 'assistant'; content: string }>;
   responseStyle: ResponseStyle;

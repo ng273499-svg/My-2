@@ -900,6 +900,7 @@ export class JarvisCore {
     const runtimeOut = await this.runtime.execute(this.actor, {
       conversationId,
       projectId: request.projectId,
+      persona: request.persona,
       modality: request.modality,
       voiceInput: request.voiceMeta,
       voiceMeta: request.voiceMeta,

@@ -19,6 +19,7 @@ import {
   ArrowUp,
   BadgeCheck,
   CircleAlert,
+  Heart,
   Menu,
   MessageSquarePlus,
   PanelLeftClose,
@@ -28,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 
+import type { ChatPersona } from '@/core/types/runtime';
 import type { ChatMessage, ConversationSummary } from '@/core/types/conversation';
 
 /* ==========================================================================
@@ -181,6 +183,16 @@ const SUGGESTIONS = [
   'Tum kaun se model par chal rahe ho?',
 ];
 
+const COMPANION_SUGGESTIONS = [
+  'Aaj ka din kaisa raha tumhara?',
+  'Thoda tease karo na 😄',
+  'Ek good night story sunao',
+  'Tum mujhe miss karti ho?',
+];
+
+/** localStorage key for the chosen chat persona (best-effort, SSR-safe). */
+const CHAT_PERSONA_KEY = 'jarvis-x-chat-persona';
+
 /* ==========================================================================
  * Main component
  * ======================================================================== */
@@ -206,6 +218,27 @@ export function JarvisChat({
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [persona, setPersona] = useState<ChatPersona>('jarvis');
+
+  // Restore the saved persona after mount (localStorage is client-only —
+  // reading it during render would cause an SSR hydration mismatch).
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(CHAT_PERSONA_KEY);
+      if (saved === 'jarvis' || saved === 'companion') setPersona(saved);
+    } catch {
+      /* storage unavailable — default persona stays active */
+    }
+  }, []);
+
+  const selectPersona = useCallback((next: ChatPersona) => {
+    setPersona(next);
+    try {
+      window.localStorage.setItem(CHAT_PERSONA_KEY, next);
+    } catch {
+      /* persistence is best-effort */
+    }
+  }, []);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -253,10 +286,13 @@ export function JarvisChat({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // Omit an empty id entirely: the server creates the conversation on the
-        // first message, and an empty string would fail validation.
-        body: JSON.stringify(
-          conversationId ? { message: text, conversationId } : { message: text }
-        ),
+        // first message, and an empty string would fail validation. The persona
+        // is always sent so the server reply matches the visible mode.
+        body: JSON.stringify({
+          message: text,
+          persona,
+          ...(conversationId ? { conversationId } : {}),
+        }),
         signal: controller.signal,
       });
 
@@ -302,7 +338,7 @@ export function JarvisChat({
       abortRef.current = null;
       textareaRef.current?.focus();
     }
-  }, [draft, isSending, conversationId]);
+  }, [draft, isSending, conversationId, persona]);
 
   const refreshConversations = useCallback(async () => {
     try {
@@ -469,12 +505,23 @@ export function JarvisChat({
           </button>
 
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="relative flex h-8 w-8 items-center justify-center rounded-full border border-cyan-400/30 bg-cyan-400/10">
-              <Sparkles className="h-4 w-4 text-cyan-300" />
+            <div
+              className={[
+                'relative flex h-8 w-8 items-center justify-center rounded-full border',
+                persona === 'companion'
+                  ? 'border-rose-400/30 bg-rose-400/10'
+                  : 'border-cyan-400/30 bg-cyan-400/10',
+              ].join(' ')}
+            >
+              {persona === 'companion' ? (
+                <Heart className="h-4 w-4 fill-rose-300 text-rose-300" />
+              ) : (
+                <Sparkles className="h-4 w-4 text-cyan-300" />
+              )}
             </div>
             <div className="min-w-0">
               <h1 className="truncate font-display text-sm font-semibold tracking-wide text-slate-100">
-                JARVIS-X
+                {persona === 'companion' ? 'JARVIS-X Companion' : 'JARVIS-X'}
               </h1>
               <p className="truncate font-mono text-[10px] text-slate-500">
                 {isSending ? 'thinking…' : lastMeta ? lastMeta.modelLabel : 'ready'}
@@ -483,6 +530,39 @@ export function JarvisChat({
           </div>
 
           <div className="ml-auto flex items-center gap-2">
+            {/* Persona toggle: default JARVIS voice vs Hinglish companion mode. */}
+            <div
+              className="flex shrink-0 items-center rounded-full border border-slate-700/70 bg-slate-900/60 p-0.5 font-mono text-[10px]"
+              role="group"
+              aria-label="Chat persona"
+            >
+              <button
+                type="button"
+                onClick={() => selectPersona('jarvis')}
+                aria-pressed={persona === 'jarvis'}
+                className={[
+                  'rounded-full px-2 py-1 transition',
+                  persona === 'jarvis'
+                    ? 'border border-cyan-400/40 bg-cyan-400/15 text-cyan-200'
+                    : 'border border-transparent text-slate-500 hover:text-slate-300',
+                ].join(' ')}
+              >
+                JARVIS
+              </button>
+              <button
+                type="button"
+                onClick={() => selectPersona('companion')}
+                aria-pressed={persona === 'companion'}
+                className={[
+                  'rounded-full px-2 py-1 transition',
+                  persona === 'companion'
+                    ? 'border border-rose-400/40 bg-rose-400/15 text-rose-200'
+                    : 'border border-transparent text-slate-500 hover:text-slate-300',
+                ].join(' ')}
+              >
+                Companion
+              </button>
+            </div>
             {lastMeta && (
               <span
                 className={[
@@ -517,20 +597,38 @@ export function JarvisChat({
             {isEmpty && (
               <div className="flex min-h-[46vh] flex-col items-center justify-center text-center">
                 <div className="relative mb-6 flex h-16 w-16 items-center justify-center">
-                  <span className="absolute inset-0 animate-ping rounded-full bg-cyan-400/10" />
-                  <span className="absolute inset-0 rounded-full border border-cyan-400/25" />
-                  <Sparkles className="relative h-7 w-7 text-cyan-300" />
+                  <span
+                    className={[
+                      'absolute inset-0 animate-ping rounded-full',
+                      persona === 'companion' ? 'bg-rose-400/10' : 'bg-cyan-400/10',
+                    ].join(' ')}
+                  />
+                  <span
+                    className={[
+                      'absolute inset-0 rounded-full border',
+                      persona === 'companion' ? 'border-rose-400/25' : 'border-cyan-400/25',
+                    ].join(' ')}
+                  />
+                  {persona === 'companion' ? (
+                    <Heart className="relative h-7 w-7 fill-rose-300 text-rose-300" />
+                  ) : (
+                    <Sparkles className="relative h-7 w-7 text-cyan-300" />
+                  )}
                 </div>
                 <h2 className="font-display text-xl font-semibold text-slate-100">
-                  Namaste. Main JARVIS hoon.
+                  {persona === 'companion'
+                    ? 'Namaste! Main tumhari companion hoon 💜'
+                    : 'Namaste. Main JARVIS hoon.'}
                 </h2>
                 <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-400">
-                  Kuch bhi poochhiye — sawaal, planning, code, ya kisi cheez ka analysis. Aapko
-                  sirf ek assistant se baat hoti hai, chahe peeche kitne bhi engines chalein.
+                  {persona === 'companion'
+                    ? 'Playful, Hinglish, aur bilkul honest — main ek AI companion hoon, insaan nahi. Bolo, aaj kya baat karni hai?'
+                    : 'Kuch bhi poochhiye — sawaal, planning, code, ya kisi cheez ka analysis. Aapko sirf ek assistant se baat hoti hai, chahe peeche kitne bhi engines chalein.'}
                 </p>
 
                 <div className="mt-7 grid w-full max-w-lg grid-cols-1 gap-2 sm:grid-cols-2">
-                  {SUGGESTIONS.map((suggestion) => (
+                  {(persona === 'companion' ? COMPANION_SUGGESTIONS : SUGGESTIONS).map(
+                    (suggestion) => (
                     <button
                       key={suggestion}
                       type="button"
@@ -650,10 +748,16 @@ export function JarvisChat({
                 onKeyDown={onKeyDown}
                 rows={1}
                 maxLength={4000}
-                placeholder="Message JARVIS…"
+                placeholder={
+                  persona === 'companion'
+                    ? 'Companion se baat karo…'
+                    : 'Message JARVIS…'
+                }
                 disabled={isLoadingHistory}
                 className="max-h-[180px] min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[15px] leading-relaxed text-slate-100 outline-none placeholder:text-slate-500 disabled:opacity-50"
-                aria-label="Message JARVIS"
+                aria-label={
+                  persona === 'companion' ? 'Message Companion' : 'Message JARVIS'
+                }
               />
 
               {isSending ? (
@@ -670,7 +774,12 @@ export function JarvisChat({
                   type="button"
                   onClick={() => void send()}
                   disabled={!draft.trim()}
-                  className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan-400/30 bg-cyan-400/15 text-cyan-200 transition enabled:hover:bg-cyan-400/25 disabled:cursor-not-allowed disabled:opacity-35"
+                  className={[
+                    'mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-35',
+                    persona === 'companion'
+                      ? 'border-rose-400/30 bg-rose-400/15 text-rose-200 enabled:hover:bg-rose-400/25'
+                      : 'border-cyan-400/30 bg-cyan-400/15 text-cyan-200 enabled:hover:bg-cyan-400/25',
+                  ].join(' ')}
                   aria-label="Send message"
                 >
                   <ArrowUp className="h-4 w-4" />

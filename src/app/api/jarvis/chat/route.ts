@@ -5,6 +5,7 @@ import { getJarvisCoreForRequest } from '@/server/runtime';
 const TurnRequestSchema = z.object({
   conversationId: z.string().min(1).max(80).optional(),
   projectId: z.string().uuid().nullable().optional(),
+  persona: z.enum(['jarvis', 'companion']).optional(),
   modality: z.enum(['text', 'voice_transcript', 'vision_multimodal']).optional(),
   voiceMeta: z
     .object({
