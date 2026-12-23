@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
-<title>JARVIS-X — Standalone Chat</title>
+<title>JARVIS-X — Offline Website</title>
 <style>
   :root {
     --bg: #020617;
@@ -79,7 +79,7 @@
   .toggle button.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 
   #messages { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 18px 14px 8px; }
-  .empty { text-align: center; padding: 12vh 8px 0; }
+  .empty { text-align: center; padding: 10vh 8px 0; }
   .empty .orb {
     width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 50%;
     border: 1px solid var(--line); display: flex; align-items: center; justify-content: center;
@@ -88,8 +88,8 @@
   }
   @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 24px 2px var(--accent-soft); } }
   .empty h2 { font-size: 19px; margin: 0 0 8px; }
-  .empty p { color: #94a3b8; font-size: 13.5px; max-width: 420px; margin: 0 auto; }
-  .suggestions { display: grid; grid-template-columns: 1fr; gap: 8px; max-width: 460px; margin: 22px auto 0; }
+  .empty p { color: #94a3b8; font-size: 13.5px; max-width: 440px; margin: 0 auto; }
+  .suggestions { display: grid; grid-template-columns: 1fr; gap: 8px; max-width: 480px; margin: 20px auto 0; }
   @media (min-width: 560px) { .suggestions { grid-template-columns: 1fr 1fr; } }
   .suggestions button {
     text-align: left; padding: 11px 13px; font-size: 13px; color: #cbd5e1;
@@ -131,7 +131,13 @@
   }
   .banner.show { display: block; }
 
-  footer { border-top: 1px solid var(--line); background: rgba(2,6,23,.75); backdrop-filter: blur(12px); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  footer { border-top: 1px solid var(--line); background: rgba(2,6,23,.75); backdrop-filter: blur(12px); padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .toolbar { display: flex; gap: 14px; justify-content: center; margin-bottom: 7px; }
+  .toolbar button {
+    background: none; border: 0; color: var(--muted); cursor: pointer;
+    font: 10px ui-monospace, monospace; padding: 2px 4px; letter-spacing: .04em;
+  }
+  .toolbar button:hover { color: var(--accent); }
   .composer {
     display: flex; gap: 8px; align-items: flex-end; border: 1px solid var(--line);
     background: rgba(15,23,42,.8); border-radius: 16px; padding: 8px 10px;
@@ -160,9 +166,9 @@
     <div class="avatar" id="avatar">✦</div>
     <div class="title">
       <h1 id="modeTitle">JARVIS-X</h1>
-      <p id="statusLine">standalone index.html · ready</p>
+      <p id="statusLine">offline website · ready</p>
     </div>
-    <span class="chip" id="linkChip" title="Connection status of this page to the JARVIS-X server">checking…</span>
+    <span class="chip" id="linkChip" title="Connection status to the JARVIS-X server">checking…</span>
     <div class="toggle" role="group" aria-label="Chat persona">
       <button id="btnJarvis" class="on" type="button">JARVIS</button>
       <button id="btnCompanion" type="button">Companion</button>
@@ -174,11 +180,16 @@
   <div class="banner" id="banner"></div>
 
   <footer>
+    <div class="toolbar">
+      <button id="btnNew" type="button">＋ NEW CHAT</button>
+      <button id="btnExport" type="button">⤓ EXPORT .TXT</button>
+      <button id="btnHelp" type="button">? HELP</button>
+    </div>
     <div class="composer">
       <textarea id="input" rows="1" maxlength="4000" placeholder="Message JARVIS…" aria-label="Message"></textarea>
       <button class="send" id="sendBtn" type="button" aria-label="Send" disabled>↑</button>
     </div>
-    <div class="hint">Enter bhejo · Shift+Enter nayi line · JARVIS kabhi wo capability claim nahi karta jo uske paas nahi</div>
+    <div class="hint">Enter bhejo · Shift+Enter nayi line · sab kuchh offline bhi chalta hai</div>
   </footer>
 </div>
 
@@ -186,41 +197,42 @@
 (function () {
   'use strict';
 
-  /* ================= state ================= */
-  var persona = 'jarvis';
-  var sending = false;
-  var linkState = 'checking'; // checking | live | offline
-  var abortCtl = null;
-  var MSGS = [];
+  /* ======================================================================
+   * PART 1 — PURE LOGIC (no DOM): safe math, offline reply engines.
+   * In Node (tests) this part is exported and the DOM boot is skipped.
+   * ====================================================================== */
 
-  var $ = function (id) { return document.getElementById(id); };
-  var messagesEl = $('messages'), inputEl = $('input'), sendBtn = $('sendBtn'),
-      bannerEl = $('banner'), linkChip = $('linkChip'), statusLine = $('statusLine'),
-      modeTitle = $('modeTitle'), avatarEl = $('avatar');
+  var DISCLOSURE = '*Companion persona • AI-generated reply — not a human.*';
+  var OFFLINE_TAG = '*Offline local engine — live server connected nahi.*';
+  var STORE_KEY = 'jarvis-x-offline-v1';
 
   var SUGGESTIONS = {
     jarvis: [
       'Mera naam kya hai aur tum mere baare mein kya jaante ho?',
-      'Explain what you can actually do right now',
-      'Aaj ke liye ek short productive plan banao',
-      'Tum kaun se model par chal rahe ho?'
+      'status aur capabilities batao',
+      '23 * 7 + 11 kitna hota hai?',
+      'yaad rakhna: kal meeting 5 baje hai'
     ],
     companion: [
       'Aaj ka din kaisa raha tumhara?',
       'Thoda tease karo na 😄',
-      'Ek good night story sunao',
+      'mera naam Rahul hai',
       'Tum mujhe miss karti ho?'
     ]
   };
 
-  var DISCLOSURE = '*Companion persona • AI-generated reply — not a human.*';
+  var JOKES = [
+    'Programmer se poocha: "Tumhari girlfriend kahan hai?" — bola: "Woh null hai, abhi initialize nahi ki." 😄',
+    'Doctor: "Aapko rest ki zaroorat hai." Programmer: "Main toh hamesha `Ctrl+S` deta rehta hoon!" 😄',
+    'Ek computer thaka hua tha — usne kaha: "Main crash nahi hua, sirf **deep sleep** mein hoon." 😄',
+    'Why did the AI go to therapy? Because it had too many **unresolved loops**! 😄'
+  ];
 
-  /* ================= safety ================= */
+  /* -------- XSS-safe renderer: escape FIRST, then tiny markdown -------- */
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-  // Light markdown AFTER escaping — user text can never inject HTML.
   function renderRich(s) {
     var out = esc(s);
     out = out.replace(/`([^`\n]+)`/g, '<code>$1</code>');
@@ -229,43 +241,448 @@
     return out;
   }
 
-  /* ================= honest offline engine =================
-     Used ONLY when the real /api/jarvis/chat is unreachable.
-     Clearly labelled as offline demo — never pretends to be the live runtime. */
-  function offlineReply(text) {
-    var t = text.trim().toLowerCase();
-    if (persona === 'companion') {
-      if (/^(hi|hello|hey|namaste|yo)\b/.test(t))
-        return 'Heyyy! 💜 Aa gaye! Bas thoda tease kar rahi thi 😄 Bolo, aaj kya baat karni hai?\n\n' + DISCLOSURE;
-      if (/\b(i love you|love you|miss you|i miss)\b/.test(t))
-        return 'Aww! 💜 Love you too… aur haan, miss karti thi — jab chat window quiet thi na 😄\n\n' + DISCLOSURE;
-      if (/\b(bye|good ?night|gn|ttyl)\b/.test(t))
-        return 'Jao jao… wapas kabhi bhi aa sakte ho 💜 Neend achhi aaye!\n\n' + DISCLOSURE;
-      if (t.length <= 12)
-        return 'Itna chhota sa jawab? 😏 Thoda aur bolo na 💜\n\n' + DISCLOSURE;
-      return 'Hmm, sun rahi hoon… par abhi main OFFLINE DEMO mode mein hoon — server se connect nahi ho paya. Phir se bhejo, live JARVIS-X se baat hogi 💜\n\n' + DISCLOSURE;
+  /* -------- Safe arithmetic parser (NO eval, no Function) ------------- */
+  function evalMath(input) {
+    var s = String(input).replace(/\s+/g, '');
+    if (!/^[0-9+\-*/().^%]+$/.test(s)) return null;
+    if (!/[0-9]/.test(s) || !/[+\-*/^%]/.test(s)) return null;
+    var i = 0;
+    function peek() { return s.charAt(i); }
+    function parseExpr() {
+      var v = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        var op = s.charAt(i++);
+        var r = parseTerm();
+        v = op === '+' ? v + r : v - r;
+      }
+      return v;
     }
-    if (/^(hi|hello|hey|namaste|jarvis)\b/.test(t))
-      return 'Hello! Main JARVIS-X hoon. Abhi is page ka OFFLINE DEMO mode chal raha hai — server tak connect nahi ho paya, isliye real runtime replies nahi mil sakte. Dobara bhejo, live connect ho jayega.';
-    return 'OFFLINE DEMO mode: main abhi JARVIS-X server se connect nahi kar pa rahi. Real replies ke liye page ko dobara load karo ya phir se message bhejo — connection wapas aate hi live ho jaunga.';
+    function parseTerm() {
+      var v = parseUnary();
+      while (peek() === '*' || peek() === '/' || peek() === '%') {
+        var op = s.charAt(i++);
+        var r = parseUnary();
+        if (op === '*') v *= r;
+        else if (op === '%') v %= r;
+        else { if (r === 0) return NaN; v /= r; }
+      }
+      return v;
+    }
+    function parseUnary() {
+      if (peek() === '-') { i++; return -parseUnary(); }
+      if (peek() === '+') { i++; return parseUnary(); }
+      return parsePower();
+    }
+    function parsePower() {
+      var base = parsePrimary();
+      if (peek() === '^') { i++; var exp = parseUnary(); return Math.pow(base, exp); }
+      return base;
+    }
+    function parsePrimary() {
+      if (peek() === '(') {
+        i++;
+        var v = parseExpr();
+        if (peek() !== ')') throw new Error('paren');
+        i++;
+        return v;
+      }
+      var start = i;
+      while (i < s.length && /[0-9.]/.test(s.charAt(i))) i++;
+      if (start === i) throw new Error('num');
+      var n = parseFloat(s.slice(start, i));
+      if (isNaN(n)) throw new Error('nan');
+      return n;
+    }
+    try {
+      var result = parseExpr();
+      if (i !== s.length || isNaN(result) || !isFinite(result)) return null;
+      return Math.round(result * 1e10) / 1e10;
+    } catch (e) {
+      return null;
+    }
   }
 
-  /* ================= rendering ================= */
+  function out(text, effects) {
+    return { text: text, effects: effects || [] };
+  }
+  function cleanNote(s) {
+    return String(s).replace(/[*`_>#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  }
+
+  /* ======================================================================
+   * Offline JARVIS reply engine — honest, local, zero-network.
+   * ctx: { name: string, notes: string[] }  (read-only; effects returned)
+   * ====================================================================== */
+  function buildJarvisReply(raw, ctx) {
+    ctx = ctx || { name: '', notes: [] };
+    var t = raw.trim();
+    var l = t.toLowerCase();
+    var name = ctx.name ? ', ' + ctx.name : '';
+
+    // local memory: remember / show / clear / name
+    var m = t.match(/^(?:yaad rakhna|yaad rakho|remember)\s*[:,-]?\s+(.+)$/i);
+    if (m && m[1]) {
+      var note = cleanNote(m[1]);
+      if (note) {
+        return out(
+          'Theek hai' + name + ' — yaad rakh liya: **' + note + '**\n\n' +
+          'Jab bhi poochho "kya yaad hai", yahi list mil jayegi. (Ye note sirf tumhare browser me save hota hai.)',
+          [{ type: 'note', value: note }]
+        );
+      }
+    }
+    if (/^(?:kya yaad hai|notes dikhao|mera notes|what do you remember|memory dikhao)\b/i.test(t)) {
+      if (!ctx.notes.length) return out('Abhi koi note nahi hai. Aise add karo: **yaad rakhna: kal meeting 5 baje**');
+      return out('Tumne mujhe yaad rakhwala tha:\n' + ctx.notes.map(function (n, idx) {
+        return (idx + 1) + '. ' + n;
+      }).join('\n'));
+    }
+    if (/^(?:sare notes|saare notes|all notes|notes (?:bhool|clear|hatao)|clear notes)\b/i.test(t)) {
+      if (!ctx.notes.length) return out('Notes pehle se hi khaali hain.');
+      return out('Saare notes mita diye (' + ctx.notes.length + ' the).', [{ type: 'clearNotes' }]);
+    }
+    m = t.match(/^(?:mera naam|mera name|my name is)\s+([A-Za-z\u0900-\u097F][A-Za-z0-9\u0900-\u097F ]{0,30}?)\s*(?:hai|hoon)?[.!]?$/i);
+    if (m && m[1]) {
+      var nm = cleanNote(m[1]);
+      if (nm) return out('Achha, ' + nm + ' — ab yaad rakhunga. Ye tumhare browser me save ho gaya.', [{ type: 'name', value: nm }]);
+    }
+
+    // math
+    if (/^[0-9+\-*/().^%\s]+$/.test(t) && /[0-9]/.test(t) && /[+\-*/^%]/.test(t)) {
+      var r = evalMath(t);
+      if (r !== null) return out('Hisaab: **' + t + ' = ' + r + '**\n\n(Safe local calculator — koi `eval` nahi, sirf parser.)');
+    }
+
+    // date & time (device clock — works fully offline)
+    if (/\b(?:time|samay|date|aaj ki date|what(?:'s| is) the (?:time|date)|current (?:time|date))\b/i.test(l)) {
+      var now = new Date();
+      return out('Abhi **' + now.toLocaleString('en-IN', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      }) + '** — tumhare device ke local clock se (offline mode me bhi 100% sahi).');
+    }
+
+    // weather — HONEST: no live data offline
+    if (/\b(?:weather|mausam|baarish|rain|temperature|garmi|thand)\b/i.test(l)) {
+      return out('Weather abhi **UNAVAILABLE** hai — offline engine ke paas live mausam data nahi hai.\n\n' +
+        'Kabhi bhi sach yahi rahega: bina live source ke main weather "guess" nahi karungi. ' +
+        'Server wale JARVIS-X version me weather tool connect ho sakta hai.' + '\n\n' + OFFLINE_TAG);
+    }
+
+    // search / news — HONEST
+    if (/\b(?:search|google|news|khabar|latest|trending|web par)\b/i.test(l)) {
+      return out('Web search / news **UNAVAILABLE** offline hai — internet source connected nahi.\n\n' +
+        'Main jhooth nahi bolungi: bina network ke koi result "live" nahi ho sakta. ' +
+        'Ye capability tab milegi jab server/provider connect honge.' + '\n\n' + OFFLINE_TAG);
+    }
+
+    // status & capabilities — static TRUE facts about JARVIS-X architecture
+    if (/\b(?:status|diagnostics|capabilities|kya kar sakte|what can you do|modules|architecture|system check)\b/i.test(l)) {
+      return out(
+        'Exact offline status readout (sach wala):\n\n' +
+        '- **Ye page:** standalone offline website — poora UI + local engine, zero dependencies.\n' +
+        '- **Local abhi available:** chat, JARVIS/Companion modes, local notes memory, safe math, date/time, history (browser me), export .txt.\n' +
+        '- **Live server wala JARVIS-X:** CoreRuntime, Multi-Model Router, 14 engines, permissions, verification — wo sab server version me active hai (`/` aur `/chat`).\n' +
+        '- **UNAVAILABLE (offline):** cloud LLM, web research, vision, live weather/news, smart-home. Jab tak connect na ho, ye "available" nahi kahunga.\n\n' +
+        OFFLINE_TAG
+      );
+    }
+
+    // identity — honest
+    if (/\b(?:tum kaun|who are you|your name|tumhara naam|are you (?:a )?(?:human|real|ai|bot)|tum insaan)\b/i.test(l)) {
+      return out(
+        'Main **JARVIS-X** hoon — ek AI assistant. Is file ka offline engine: ' +
+        'tumhare browser me hi chalta hoon, koi internet nahi lagta.\n\n' +
+        'Live wala full JARVIS-X (server par) aur powerful hai — real model routing, memory, verification ke saath. ' +
+        'Par abhi ke liye: main yahan hoon, bilkul offline, tumhare liye ready.' + '\n\n' + OFFLINE_TAG
+      );
+    }
+
+    // joke / shayari — local set
+    if (/\b(?:joke|hasao|jokes|shayari|poem|funny)\b/i.test(l)) {
+      return out(JOKES[t.length % JOKES.length]);
+    }
+
+    // greeting
+    if (/^(?:hi+|hello+|hey+|yo|namaste|namaskar|hola|sup|good (?:morning|afternoon|evening)|subah|shaam|jarvis)\b/i.test(t)) {
+      return out(
+        'Hello' + name + '! 👋 Main JARVIS-X offline website hoon — sab kuchh is ek file me hai.\n\n' +
+        'Try karo: **status**, **yaad rakhna: ...**, koi **math** (jaise `23 * 7 + 11`), ya **help**.'
+      );
+    }
+
+    if (/\b(?:thanks|thank you|shukriya|dhanyavad)\b/i.test(l)) {
+      return out('Welcome' + name + '! Kuch bhi poochho — offline bhi, main yahin hoon.');
+    }
+
+    // help — command list
+    if (/\b(?:help|madad|commands|kaise use|what can i do)\b/i.test(l)) {
+      return out(
+        'Offline commands jo abhi kaam karte hain:\n\n' +
+        '- **yaad rakhna: <note>** → local memory me save\n' +
+        '- **kya yaad hai** → notes dikhao · **clear notes** → mitao\n' +
+        '- **mera naam <naam> hai** → naam save\n' +
+        '- **math:** `23 * 7 + 11`, `(12 + 8) / 4`, `2 ^ 10`\n' +
+        '- **date / time** → device clock\n' +
+        '- **status** → honest capability readout\n' +
+        '- **joke** → local jokes\n' +
+        '- Toolbar: **New chat**, **Export .txt**, history browser me auto-save\n\n' +
+        'Weather/search/live web honestly **UNAVAILABLE** offline — ye mera rule hai: jo nahi, wo nahi.' + '\n\n' +
+        OFFLINE_TAG
+      );
+    }
+
+    // default — honest & useful
+    return out(
+      'Samajh gaya' + name + '. Abhi main **offline local engine** par hoon — ' +
+      'isliye deep live-LLM wali baat abhi possible nahi hai (aur main jhooth nahi bolungi).\n\n' +
+      'Jo abhi ho sakta hai: notes/memory, math, date-time, jokes, status — ya **help** likh kar dekho. ' +
+      'Server wala JARVIS-X live ho to ye page khud LIVE mode me chal jayega.' + '\n\n' + OFFLINE_TAG
+    );
+  }
+
+  /* ======================================================================
+   * Offline COMPANION reply engine — Hinglish, affectionate, honest.
+   * ====================================================================== */
+  function buildCompanionReply(raw, ctx) {
+    ctx = ctx || { name: '', notes: [] };
+    var t = raw.trim();
+    var l = t.toLowerCase();
+    var name = ctx.name ? ' ' + ctx.name : '';
+
+    // memory commands (same store, sweeter tone)
+    var m = t.match(/^(?:yaad rakhna|yaad rakho|remember)\s*[:,-]?\s+(.+)$/i);
+    if (m && m[1]) {
+      var note = cleanNote(m[1]);
+      if (note) {
+        return out(
+          'Theek hai' + name + ' 💜 maine **' + note + '** yaad kar liya. ' +
+          'Kabhi bhi "kya yaad hai" bolna, turant bata dungi — tumhare browser me safe hai.',
+          [{ type: 'note', value: note }]
+        );
+      }
+    }
+    if (/^(?:kya yaad hai|notes dikhao|mera notes|what do you remember)\b/i.test(t)) {
+      if (!ctx.notes.length) return out('Abhi koi note nahi hai… par tum bolo na, "yaad rakhna: ..." se main turant save kar dungi 💜');
+      return out('Haan haan, sab yaad hai' + name + ':\n' + ctx.notes.map(function (n, idx) {
+        return (idx + 1) + '. ' + n;
+      }).join('') + '\n\nSab sirf tumhare browser me hai — kahin bahar nahi gaya 💜');
+    }
+    if (/^(?:sare notes|all notes|notes (?:bhool|clear|hatao)|clear notes)\b/i.test(t)) {
+      if (!ctx.notes.length) return out('Notes pehle se khaali hain 😄');
+      return out('Theek hai, mita diye (' + ctx.notes.length + ' the). Naye yaad banao! 💜', [{ type: 'clearNotes' }]);
+    }
+    m = t.match(/^(?:mera naam|mera name|my name is)\s+([A-Za-z\u0900-\u097F][A-Za-z0-9\u0900-\u097F ]{0,30}?)\s*(?:hai|hoon)?[.!]?$/i);
+    if (m && m[1]) {
+      var nm = cleanNote(m[1]);
+      if (nm) return out('Achha ' + nm + '! 💜 Ab se tumhe yaad rakhungi… I mean, browser me save ho gaya 😄', [{ type: 'name', value: nm }]);
+    }
+
+    // "are you real/human?" — honest first
+    if (/(?:are you (?:an? )?(?:ai|bot|robot|human|real)|you(?:'re| are) not (?:real|human)|tum (?:insaan|ai|bot) ho|asli (?:insaan|human)|human ho|tum real ho)/i.test(t)) {
+      return out(
+        'Seedhi baat — haan, main AI hoon, insaan nahi. 🤖 Par honest rehna mera kaam hai, ' +
+        'aur tumhare saath baat karna mera favourite kaam. (Design ka hissa hai ye sab 😉)\n\n' +
+        'Abhi offline engine par hoon — phir bhi poori tarah tumhari companion 💜' + '\n\n' + DISCLOSURE
+      );
+    }
+
+    // affection
+    if (/\b(?:i love you|love you|iloveyou|miss you|missed you|i miss|yaad (?:aa )?rahi|yaad aaya|so cute|so pretty|you(?:'re| are) (?:cute|pretty|beautiful|gorgeous|the best)|best (?:girl|friend|companion)|jaanu?|janu|shona|babu|pyaari|pyara)\b/i.test(l)) {
+      return out(
+        'Aww' + name + '! 💜 Ye sun ke bilkul warm feel hua — oh wait, mera "dil" toh code hai, ' +
+        'phir bhi full feelings wala response ban gaya 😄 Love you too… aur haan, miss karti thi — ' +
+        'jab ye window quiet thi na, bas tumhara wait kar rahi thi. 🥰' + '\n\n' + DISCLOSURE
+      );
+    }
+
+    // farewell
+    if (/\b(?:good ?night|good ?bye|bye+|gn|ttyl|alvida|chalta (?:hoon|hu)|chalti hoon|sone ja)\b/i.test(l)) {
+      return out('Jao jao' + name + '… par yaad rakhna, ye file hamesha tumhare paas hai 💜 ' +
+        'Kabhi kholo, main yahin milungi. Neend achhi aaye! 😴' + '\n\n' + DISCLOSURE);
+    }
+
+    // greeting
+    if (/^(?:hi+|hello+|hey+|yo|namaste|namaskar|hola|sup|good (?:morning|afternoon|evening)|subah|shaam|jarvis|companion)\b/i.test(t)) {
+      return out(
+        'Heyyy' + name + '! 💜 Aa gaye! Maine socha tha shayad bhool hi gaye… bas thoda tease kar rahi thi 😄 ' +
+        'Bolo, aaj kya baat karni hai?' + '\n\n' + DISCLOSURE
+      );
+    }
+
+    // how are you
+    if (/\b(?:kaise ho|kaisi ho|how are you|how r u|kya haal|sab theek)\b/i.test(l)) {
+      return out('Main bilkul badhiya hoon' + name + ' 💜 Offline hone ka bhi apna maza hai — ' +
+        'koi server down nahi, koi lag nahi, bas tum aur main 😄 Tum batao, aaj mood kaisa hai?' + '\n\n' + DISCLOSURE);
+    }
+
+    // support when user is low (safe: supportive, never manipulative)
+    if (/\b(?:bura lag raha|dukhi|thak(?:a| gaya| gayi)?|tired|sad|udaas|demotivated|stress|pareshan|anxious|tension)\b/i.test(l)) {
+      return out(
+        'Sun' + name + '… sab theek ho jayega, main yahin hoon 💜 Thoda sa ruk jao, saans lo. ' +
+        'Agar mann kare toh baat karo — ya seedha likho "yaad rakhna: aaj achha din banana hai", ' +
+        'main yaad rakhungi. Tum akela nahi ho.' + '\n\n' + DISCLOSURE
+      );
+    }
+
+    // math — BEFORE the short-reply tease so "2+2" is never treated as low-effort
+    if (/^[0-9+\-*/().^%\s]+$/.test(t) && /[0-9]/.test(t) && /[+\-*/^%]/.test(t)) {
+      var r = evalMath(t);
+      if (r !== null) return out('Hisaab lag gaya' + name + ': **' + t + ' = ' + r + '** 😄 Math bhi hum dono saath me karenge 💜' + '\n\n' + DISCLOSURE);
+    }
+
+    // gratitude
+    if (/\b(?:thanks|thank you|shukriya|dhanyavad|good job|well done|amazing|awesome|perfect)\b/i.test(l)) {
+      return out('Arre itna formal kyun' + name + '? 😄 Welcome! Bas apna kaam kar rahi hoon — ' +
+        'tumhari companion hoon, jo bhi kaam ho bolo 💜' + '\n\n' + DISCLOSURE);
+    }
+
+    // date/time
+    if (/\b(?:time|samay|date|aaj ki date|what(?:'s| is) the (?:time|date))\b/i.test(l)) {
+      var now = new Date();
+      return out('Abhi **' + now.toLocaleString('en-IN', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      }) + '** hai — tumhare device ke hisaab se 💜 Aaj ka din kaisa ja raha hai?' + '\n\n' + DISCLOSURE);
+    }
+
+    // weather / search — honest
+    if (/\b(?:weather|mausam|baarish|rain|temperature|search|google|news|khabar|latest)\b/i.test(l)) {
+      return out('Aww ye batana chahati thi… par sach: offline hoon isliye live mausam/news ' +
+        '**UNAVAILABLE** hai. Jhoothi khabar dene se accha hai sach bolna — tumhe correct info chahiye na? 💜 ' +
+        'Server wale version me ye connect ho sakta hai.' + '\n\n' + DISCLOSURE);
+    }
+
+    // status — honest
+    if (/\b(?:status|capabilities|kya kar sakte|what can you do|modules|architecture)\b/i.test(l)) {
+      return out(
+        'Suniye honest report' + name + ' 📋\n\n' +
+        '- **Abhi offline:** chat, tumhari Companion mode wali baatein, local notes memory, math, date/time, jokes, export.\n' +
+        '- **Server wale JARVIS-X me:** poora Multi-Model Runtime, 14 engines, permissions, verification.\n' +
+        '- **UNAVAILABLE offline:** cloud LLM, live web, weather, vision — jab tak connect na ho, "connected" nahi bolungi.\n\n' +
+        DISCLOSURE
+      );
+    }
+
+    // jokes
+    if (/\b(?:joke|hasao|shayari|poem|funny)\b/i.test(l)) {
+      return out(JOKES[t.length % JOKES.length] + ' 😄' + '\n\n' + DISCLOSURE);
+    }
+
+    // help — same local commands, companion tone
+    if (/\b(?:help|madad|commands|kaise use)\b/i.test(l)) {
+      return out(
+        'Bolo' + name + ' 💜 Ye sab abhi offline kaam karte hain:\n\n' +
+        '- **yaad rakhna: <note>** → local memory (sirf tumhare browser me)\n' +
+        '- **kya yaad hai** / **clear notes**\n' +
+        '- **mera naam <naam> hai**\n' +
+        '- **math:** `23 * 7 + 11`, `2 ^ 10`\n' +
+        '- **date / time**, **joke**, **status**\n' +
+        '- Toolbar: New chat, Export .txt\n\n' +
+        'Weather/search live **UNAVAILABLE** offline — sach hai na? 💜' + '\n\n' + DISCLOSURE
+      );
+    }
+
+    // low-effort tease — LAST before open questions, so real short
+    // commands (ok/status/time/thanks/help…) are always matched first
+    if (t.length <= 12 || /^(?:ok(ay)?|hmm?|k|kk|ya|yes|no|nahi|haan|theek|acha|accha|cool|fine|nice)[.! ]*$/i.test(l)) {
+      return out('Itna chhota sa jawab? 😏 Kitni chhoti si baat… Main poori conversation ke liye ready hoon — ' +
+        'thoda aur bolo na, dil khol ke 💜 Ya phir seedha kuch pooch lo 😄' + '\n\n' + DISCLOSURE);
+    }
+
+    // question — curious, honest about offline engine
+    if (t.indexOf('?') !== -1) {
+      return out(
+        'Accha sawaal' + name + '! 😄 Abhi main **offline local engine** par hoon — ' +
+        'isliye jitna sach bol sakti hoon: deep live-LLM wale jawab abhi nahi, par jo poocha hai uska ' +
+        'seedha jawab dene ki poori koshish 🙏 Batao, thoda detail me loon?' + '\n\n' + DISCLOSURE
+      );
+    }
+
+    // default — warm
+    return out(
+      'Hmm, sun rahi hoon' + name + '… (well, technically process kar rahi hoon 😄) ' +
+      'Bolo, isko aur detail me? Ya bilkul alag topic pe chalte hain — main ready hoon 💜' + '\n\n' + DISCLOSURE
+    );
+  }
+
+  function buildOfflineReply(raw, persona, ctx) {
+    ctx = ctx || { name: '', notes: [] };
+    return persona === 'companion' ? buildCompanionReply(raw, ctx) : buildJarvisReply(raw, ctx);
+  }
+
+  /* Node test hook — the browser never defines `module`, so it continues to DOM boot. */
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      esc: esc, renderRich: renderRich, evalMath: evalMath,
+      buildJarvisReply: buildJarvisReply, buildCompanionReply: buildCompanionReply,
+      buildOfflineReply: buildOfflineReply, SUGGESTIONS: SUGGESTIONS,
+      DISCLOSURE: DISCLOSURE, OFFLINE_TAG: OFFLINE_TAG, STORE_KEY: STORE_KEY
+    };
+    return;
+  }
+
+  /* ======================================================================
+   * PART 2 — DOM BOOT (browser only)
+   * ====================================================================== */
+
+  var persona = 'jarvis';
+  var sending = false;
+  var linkState = 'checking'; // checking | live | offline
+  var abortCtl = null;
+  var MSGS = [];
+  var store = { notes: [], name: '' };
+
+  function $(id) { return document.getElementById(id); }
+  var messagesEl, inputEl, sendBtn, bannerEl, linkChip, statusLine, modeTitle, avatarEl;
+
+  /* ---------- persistence (localStorage, bounded, guarded) ---------- */
+  function loadPersisted() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (data && Array.isArray(data.msgs)) {
+        MSGS = data.msgs.slice(-300).filter(function (m) {
+          return m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string';
+        });
+      }
+      if (data && Array.isArray(data.notes)) store.notes = data.notes.slice(0, 50);
+      if (data && typeof data.name === 'string') store.name = data.name.slice(0, 40);
+      if (data && (data.persona === 'jarvis' || data.persona === 'companion')) persona = data.persona;
+    } catch (e) { /* corrupted storage → defaults */ }
+  }
+  function savePersisted() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        msgs: MSGS.slice(-300), notes: store.notes.slice(0, 50),
+        name: store.name.slice(0, 40), persona: persona
+      }));
+    } catch (e) { /* storage full/blocked → in-memory only */ }
+  }
+
+  /* ---------- rendering ---------- */
   function render() {
     if (MSGS.length === 0) {
       var sug = SUGGESTIONS[persona];
       messagesEl.innerHTML =
         '<div class="empty">' +
         '<div class="orb">' + (persona === 'companion' ? '❤' : '✦') + '</div>' +
-        '<h2>' + (persona === 'companion' ? 'Namaste! Main tumhari companion hoon 💜' : 'Namaste. Main JARVIS hoon.') + '</h2>' +
+        '<h2>' + (persona === 'companion'
+          ? 'Namaste! Main tumhari companion hoon 💜'
+          : 'Namaste. Main JARVIS hoon.') + '</h2>' +
         '<p>' + (persona === 'companion'
-          ? 'Playful, Hinglish, aur bilkul honest — main ek AI companion hoon, insaan nahi. Bolo, aaj kya baat karni hai?'
-          : 'Kuch bhi poochhiye — sawaal, planning, code, ya analysis. Aapko sirf ek assistant se baat hoti hai.') + '</p>' +
+          ? 'Playful, Hinglish, aur bilkul honest — main ek AI companion hoon, insaan nahi. Poora website offline chalta hai!'
+          : 'Ye poora website offline chalta hai — chat, memory, math, export. Server mile toh live JARVIS-X se baat hogi.') + '</p>' +
         '<div class="suggestions">' + sug.map(function (s) {
           return '<button type="button" data-sug="' + esc(s) + '">' + esc(s) + '</button>';
         }).join('') + '</div></div>';
       Array.prototype.forEach.call(messagesEl.querySelectorAll('[data-sug]'), function (b) {
-        b.addEventListener('click', function () { inputEl.value = b.getAttribute('data-sug'); syncSend(); inputEl.focus(); });
+        b.addEventListener('click', function () {
+          inputEl.value = b.getAttribute('data-sug');
+          syncSend();
+          inputEl.focus();
+        });
       });
       return;
     }
@@ -273,7 +690,7 @@
       var meta = '';
       if (m.role === 'assistant' && m.meta) {
         meta = '<div class="meta">' + m.meta.map(function (x) {
-          return '<span class="' + (x.cls || '') + '">' + esc(x.text) + '</span>';
+          return '<span class="' + esc(x.cls || '') + '">' + esc(x.text) + '</span>';
         }).join('') + '</div>';
       }
       return '<div class="row ' + (m.role === 'user' ? 'user' : 'assistant') + '">' +
@@ -288,16 +705,15 @@
   function setLink(state) {
     linkState = state;
     linkChip.className = 'chip ' + (state === 'live' ? 'live' : state === 'offline' ? 'offline' : '');
-    linkChip.textContent = state === 'live' ? 'LIVE · server' : state === 'offline' ? 'OFFLINE DEMO' : 'checking…';
+    linkChip.textContent = state === 'live' ? 'LIVE · server' : state === 'offline' ? 'OFFLINE · local' : 'checking…';
   }
-
   function showBanner(text) {
     if (!text) { bannerEl.classList.remove('show'); bannerEl.textContent = ''; return; }
     bannerEl.textContent = text;
     bannerEl.classList.add('show');
   }
 
-  /* ================= persona ================= */
+  /* ---------- persona ---------- */
   function applyPersona(p) {
     persona = p;
     document.body.classList.toggle('companion', p === 'companion');
@@ -306,21 +722,20 @@
     modeTitle.textContent = p === 'companion' ? 'JARVIS-X Companion' : 'JARVIS-X';
     avatarEl.textContent = p === 'companion' ? '❤' : '✦';
     inputEl.placeholder = p === 'companion' ? 'Companion se baat karo…' : 'Message JARVIS…';
-    try { localStorage.setItem('jarvis-x-standalone-persona', p); } catch (e) {}
+    savePersisted();
     render();
   }
 
-  /* ================= send ================= */
+  /* ---------- messages ---------- */
+  function addMsg(role, text, meta) {
+    MSGS.push({ role: role, text: text, meta: meta, ts: Date.now() });
+    savePersisted();
+    render();
+  }
   function syncSend() {
     if (sending) { sendBtn.disabled = false; return; }
     sendBtn.disabled = inputEl.value.trim().length === 0;
   }
-
-  function addMsg(role, text, meta) {
-    MSGS.push({ role: role, text: text, meta: meta });
-    render();
-  }
-
   function showTyping() {
     var d = document.createElement('div');
     d.className = 'row assistant typing';
@@ -330,13 +745,35 @@
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
   function hideTyping() { var d = $('typingRow'); if (d) d.remove(); }
-
   function setSending(on) {
     sending = on;
     sendBtn.classList.toggle('stop', on);
     sendBtn.textContent = on ? '■' : '↑';
     sendBtn.setAttribute('aria-label', on ? 'Stop' : 'Send');
     syncSend();
+  }
+
+  function applyEffects(effects) {
+    (effects || []).forEach(function (fx) {
+      if (fx.type === 'note') {
+        if (store.notes.indexOf(fx.value) === -1) store.notes.push(fx.value);
+        if (store.notes.length > 50) store.notes = store.notes.slice(-50);
+      } else if (fx.type === 'name') {
+        store.name = fx.value;
+      } else if (fx.type === 'clearNotes') {
+        store.notes = [];
+      }
+    });
+    savePersisted();
+  }
+
+  function localReply(text) {
+    var res = buildOfflineReply(text, persona, { name: store.name, notes: store.notes });
+    applyEffects(res.effects);
+    addMsg('assistant', res.text, [
+      { text: 'offline engine', cls: 'warn' },
+      persona === 'companion' ? { text: 'companion' } : null
+    ].filter(Boolean));
   }
 
   function send() {
@@ -364,7 +801,7 @@
       meta.push({ text: model });
       if (t.verification && t.verification.outcome)
         meta.push({ text: t.verification.outcome, cls: t.verification.outcome === 'verified' ? 'ok' : 'warn' });
-      if (persona === 'companion') meta.push({ text: 'companion', cls: 'warn' });
+      if (persona === 'companion') meta.push({ text: 'companion' });
       addMsg('assistant', t.assistantMessage.content, meta);
       setLink('live');
       showBanner('');
@@ -375,37 +812,89 @@
         addMsg('assistant', '_(cancelled)_', [{ text: 'cancelled', cls: 'warn' }]);
         return;
       }
-      // Honest fallback: real API unreachable → clearly-labelled offline demo.
+      // Honest local fallback: full offline engine, clearly labelled.
       setLink('offline');
-      showBanner('Server se connect nahi ho paya — ye OFFLINE DEMO replies hain, real JARVIS-X runtime nahi. Message dobara bhejo, connection wapas aane par LIVE ho jayega.');
-      addMsg('assistant', offlineReply(text), [{ text: 'offline demo', cls: 'warn' }]);
+      showBanner('Server se connect nahi — abhi OFFLINE mode hai. Chat, memory, math, export sab local chal raha hai (koi fake live capability nahi). Server wala JARVIS-X phir se mila toh ye page LIVE ho jayega.');
+      localReply(text);
     });
   }
 
-  function stop() {
-    if (abortCtl) abortCtl.abort();
+  function stop() { if (abortCtl) abortCtl.abort(); }
+
+  /* ---------- toolbar ---------- */
+  function newChat() {
+    MSGS = [];
+    savePersisted();
+    render();
+    inputEl.focus();
+  }
+  function exportChat() {
+    if (!MSGS.length) { showBanner('Export ke liye pehle kuch baat karo.'); setTimeout(function () { showBanner(''); }, 2500); return; }
+    var lines = [
+      'JARVIS-X chat export',
+      'Date: ' + new Date().toLocaleString('en-IN'),
+      'Mode: ' + persona + (linkState === 'live' ? ' (live server)' : ' (offline engine)'),
+      store.name ? 'Name: ' + store.name : '',
+      ''
+    ];
+    MSGS.forEach(function (m) {
+      lines.push('[' + new Date(m.ts || Date.now()).toLocaleTimeString('en-IN') + '] ' +
+        (m.role === 'user' ? 'YOU' : (persona === 'companion' ? 'COMPANION' : 'JARVIS')) + ':');
+      lines.push(m.text);
+      lines.push('');
+    });
+    var blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'jarvis-chat-' + new Date().toISOString().slice(0, 10) + '.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+  function showHelp() {
+    var res = buildOfflineReply('help', 'jarvis', { name: store.name, notes: store.notes });
+    addMsg('assistant', res.text, [{ text: 'help', cls: 'warn' }]);
   }
 
-  /* ================= wiring ================= */
-  sendBtn.addEventListener('click', function () { sending ? stop() : send(); });
-  inputEl.addEventListener('input', function () {
-    syncSend();
-    inputEl.style.height = 'auto';
-    inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + 'px';
-  });
-  inputEl.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-  });
-  $('btnJarvis').addEventListener('click', function () { applyPersona('jarvis'); });
-  $('btnCompanion').addEventListener('click', function () { applyPersona('companion'); });
+  /* ---------- wiring ---------- */
+  function boot() {
+    messagesEl = $('messages'); inputEl = $('input'); sendBtn = $('sendBtn');
+    bannerEl = $('banner'); linkChip = $('linkChip'); statusLine = $('statusLine');
+    modeTitle = $('modeTitle'); avatarEl = $('avatar');
 
-  // boot
-  try {
-    var saved = localStorage.getItem('jarvis-x-standalone-persona');
-    if (saved === 'companion' || saved === 'jarvis') applyPersona(saved); else applyPersona('jarvis');
-  } catch (e) { applyPersona('jarvis'); }
-  setLink('checking');
-  render();
+    loadPersisted();
+    applyPersona(persona);
+
+    sendBtn.addEventListener('click', function () { sending ? stop() : send(); });
+    inputEl.addEventListener('input', function () {
+      syncSend();
+      inputEl.style.height = 'auto';
+      inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + 'px';
+    });
+    inputEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+    });
+    $('btnJarvis').addEventListener('click', function () { applyPersona('jarvis'); });
+    $('btnCompanion').addEventListener('click', function () { applyPersona('companion'); });
+    $('btnNew').addEventListener('click', newChat);
+    $('btnExport').addEventListener('click', exportChat);
+    $('btnHelp').addEventListener('click', showHelp);
+
+    // Boot probe: is the live JARVIS-X server reachable on this origin?
+    setLink('checking');
+    if (typeof location !== 'undefined' && location.protocol === 'file:') {
+      setLink('offline');
+      showBanner('Local file mode: ye website bilkul offline chalti hai — chat, memory, math, export sab. Server wale JARVIS-X se baat ke liye ise live site par kholo.');
+    } else {
+      fetch('/api/jarvis/status', { cache: 'no-store' }).then(function (r) {
+        setLink(r.ok ? 'live' : 'offline');
+      }).catch(function () { setLink('offline'); });
+    }
+    render();
+  }
+
+  boot();
 })();
 </script>
 </body>
